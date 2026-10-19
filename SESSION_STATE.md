@@ -1240,3 +1240,102 @@ to fully green except docker (disabled by operator).
 - Pushed this session: cbd6690, 1418f51, cc35b07, 36de4bb, e3ab38c,
   a176547, ea8007d + this docker-disable commit. All on Micatob/Athena
   master.
+
+---
+
+# CVE/NVD Bug-Fix Session - 2026-10-19
+
+## Summary
+Audited the 2026-10-12 `modules/cve_mapper.py` NVD wave against **live NVD
+API 2.0** (no mocks), found **8 bugs, fixed all 8**, added a regression
+suite, pushed 2 commits. Kilo Code ran concurrently in a second terminal on
+unrelated files; its work was deliberately left uncommitted.
+
+## What was done (all 8 bugs)
+
+1. **`_already_fixed` false negatives** - raw substring test meant
+   `'before 2.4.50'` matched a `2.4.5` target and *silently dropped live
+   CVEs*. Now a token-anchored regex with a `(?![\d.])` guard, driven by the
+   `_FIXED_PHRASES` tuple.
+2. **Version left in product key** - `split_name_version('PHP 8.0.30',
+   '8.0.30')` kept the version inside the name → `'php 8.0.30'` missed
+   `CPE_MAP`/`CURATED_DB`. Now strips a trailing copy of the supplied
+   version (`[\s/:]+v?<ver>$`).
+3. **Two independent NVD clients** - `reporting._query_nvd_api_sync` had NO
+   `NVD_API_KEY`, NO rate gate, an 8s timeout and an unclosed response, so a
+   scan could burn double one IP's request budget and earn 403s (and the
+   `cve_intelligence` vs `cve_mapping` sections could disagree). Fix: a
+   **module-level shared gate** in `cve_mapper` (`_NVD_LAST`,
+   `nvd_api_key()`, `nvd_gap()`, `nvd_wait_seconds()`, `nvd_stamp()`,
+   `nvd_fetch_sync()`); `_nvd_get` and `_query_nvd_api_sync` now share ONE
+   per-IP budget + ONE key. `reporting.py` imports `nvd_fetch_sync`.
+   Removed the now-dead `self._nvd_last`.
+4. **CURATED_DB wrong/fabricated CVEs** - verified all 111 curated entries
+   against live NVD. Removed **14 bad entries**: 2 CVE IDs that **do not
+   exist** (`laravel CVE-2023-24209`, `CVE-2020-19347`) + 12 real CVEs
+   filed under the **wrong product** (CVE-2023-2854=Wireshark under
+   WordPress, CVE-2021-32780=Envoy under Drupal, CVE-2020-11022=jQuery under
+   Laravel, CVE-2022-21292=WebLogic under MySQL, CVE-2022-2405=WP Popup
+   Builder under PHP, ...). Removed from **both** `cve_mapper.CURATED_DB`
+   and reporting's local `known_vulns` dict (inside `_get_curated_cve`,
+   ~line 1053 - it is *not* a module global).
+   Kept on purpose: `iis CVE-2015-1635` (MS15-034 - HTTP.sys is a Windows
+   CPE) and `kubernetes CVE-2022-3172` (CPE product token is `apiserver`);
+   the first-pass checker flagged them but NVD descriptions match.
+5. **Version-range matching (authoritative)** - new `_range_covers`,
+   `_cve_affects_version`, `_vulnerable_cpe_matches`, `_parse_nvd_pairs`,
+   `_should_drop`. NVD CPE `versionStartIncluding`/`versionEndExcluding`
+   bounds now decide affectedness; the description heuristic is only a
+   fallback. It only drops a CVE on *positive* range evidence the target is
+   patched → no new false negatives. `_lookup_live` uses `_should_drop`.
+6. **No regression tests** - new `tests/test_cve_mapper.py`, **75
+   network-free tests** covering bugs 1,2,4,5,7,8 + the shared gate +
+   response-closing. (There was no `test_cve_mapper.py` at all before.)
+7. **`(suspected)` banner suffix** - `split_name_version` strips a trailing
+   `(...)` *before* parsing, so `'Apache 2.4.49 (suspected)'` now yields
+   `2.4.49` instead of no version.
+8. **FD leak** - `_nvd_get` (and now `nvd_fetch_sync`) open the urllib
+   response through a `with` block instead of leaking one descriptor per NVD
+   request on long scans.
+
+## Verification
+- Live NVD probe (network) still returns the pre-fix baseline exactly:
+  PHP 8.0.30 → 2 CVEs (max 9.8), Apache 2.4.49 → 20 CVEs, Exim 4.100.1 → 0
+  (patched target correctly excluded), nginx 1.22.0 → 1 CVE.
+- Full suite: **1147 passed, 1 skipped, 0 failures**.
+- New suite alone: **75 passed**.
+- `NVD_API_KEY` is **absent** → gate = 6.2s spacing (5 req/30s). Setting it
+  in `.env` switches to 0.6s (50 req/30s) and roughly 10x's the CVE phase.
+
+## Git
+- `bb8813e` fix(cve): resolve 6 CVE/NVD mapper bugs (bugs 1,2,4,5,7,8)
+- `2355247` fix(cve): share one NVD rate gate + add CVE regression suite
+  (bugs 3,6)
+- Both pushed to Micatob/Athena master; working tree clean for my files.
+
+## ⚠ Kilo Code coordination (matters next session)
+- Kilo Code runs in a **second terminal** and was mid-flight. Its files:
+  `.env.example`, `athena.py`, `modules/ai_integration.py`,
+  `modules/athena_agent_integration.py`, `modules/athena_skills/**`.
+- **Kilo STAGED its work** (first column `M `/`A ` in `git status`). So a
+  naive `git commit` would sweep Kilo's changes into my commit. Always use a
+  pathspec-limited commit: `git commit -m "..." -- <only-my-files>`, and
+  re-check `git status --porcelain` immediately before committing.
+- Kilo fixed its own `ai_integration` failures (they were 19 red, now green).
+- Do NOT edit Kilo's files; do NOT stash (it would clobber Kilo's staged
+  index). Junk to leave alone: `aethelred.log.1`,
+  `modules.athena_agent_integration`, `modules.strix_agent_integration`
+  (extension-less accidentals).
+
+## Next / PENDING
+- **End-to-end scan against a real live target** - only the NVD layer has
+  been probe-tested; no full `athena.py` run against a target yet. Command
+  agreed with operator (who will supply the target):
+  `python athena.py -t <TARGET> -m full -o all -v`
+  (add `--resume` + `-o json` for re-runs on the CVE path)
+- Probe scripts live outside the repo (disposable):
+  `C:\Users\Hermes\AppData\Local\Temp\opencode\` - `probe_cve.py`,
+  `verify_curated_all.py`, `reflag.py`, `verify_spot.py`,
+  `probe_assumptions.py`, `test_fixes12.py`, `test_bug5.py`.
+  PowerShell quirk: never `python -c` with quotes/heredocs - write a temp
+  script instead.
