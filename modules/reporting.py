@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Dict, List, Any, Optional
 import logging
 
+from modules.cve_mapper import nvd_fetch_sync
+
 # Attack knowledge base: for each vulnerability class, concrete techniques an
 # attacker uses to compromise the target, what they gain, and the tools to do it.
 ATTACK_KB: Dict[str, Dict[str, Any]] = {
@@ -1286,43 +1288,47 @@ class ReportGenerator:
         return None
 
     def _query_nvd_api_sync(self, keyword: str) -> Optional[List[str]]:
-        """Query live NVD API v2.0 for CVEs matching a keyword (synchronous)."""
+        """Query live NVD API v2.0 for CVEs matching a keyword (synchronous).
+
+        Delegates to :func:`modules.cve_mapper.nvd_fetch_sync`, which shares
+        one process-wide rate gate and the ``NVD_API_KEY`` with the async
+        ``CVEMapper`` client.  Previously this path was a second, private
+        client with no API key, no throttle and an unclosed response, so a
+        scan could burn double one IP's request budget and earn 403s (bug 3).
+        """
         import time
         now_ts = time.time()
         if now_ts - self._CVE_CACHE_TTL < self._CVE_CACHE_DURATION and keyword in self._CVE_CACHE:
             return self._CVE_CACHE[keyword]
-        url = "https://services.nvd.nist.gov/rest/json/cves/2.0"
-        params = urllib.parse.urlencode({'keywordSearch': keyword, 'resultsPerPage': 5})
-        full_url = f"{url}?{params}"
+        data = nvd_fetch_sync({'keywordSearch': keyword, 'resultsPerPage': 5})
+        if not data:
+            return None
         try:
-            resp = urllib.request.urlopen(full_url, timeout=8)
-            if resp.getcode() == 200:
-                data = json.loads(resp.read().decode('utf-8'))
-                vulnerabilities = data.get('vulnerabilities', []) or []
-                results = []
-                for item in vulnerabilities:
-                    if not isinstance(item, dict):
+            vulnerabilities = data.get('vulnerabilities', []) or []
+            results = []
+            for item in vulnerabilities:
+                if not isinstance(item, dict):
+                    continue
+                cve = item.get('cve') or {}
+                if not isinstance(cve, dict):
+                    continue
+                cve_id = cve.get('id', '')
+                descriptions = cve.get('descriptions', []) or []
+                description = ''
+                for d in descriptions:
+                    if not isinstance(d, dict):
                         continue
-                    cve = item.get('cve') or {}
-                    if not isinstance(cve, dict):
-                        continue
-                    cve_id = cve.get('id', '')
-                    descriptions = cve.get('descriptions', []) or []
-                    description = ''
-                    for d in descriptions:
-                        if not isinstance(d, dict):
-                            continue
-                        if d.get('lang') == 'en':
-                            description = str(d.get('value') or '')[:120]
-                            break
-                    if cve_id:
-                        results.append(f"{cve_id} - {description}" if description else cve_id)
-                if results:
-                    self._CVE_CACHE[keyword] = results
-                    self._CVE_CACHE_TTL = now_ts
-                    return results
-        except (urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError, OSError) as e:
-            logging.getLogger(__name__).debug(f"NVD API query failed for '{keyword}': {e}")
+                    if d.get('lang') == 'en':
+                        description = str(d.get('value') or '')[:120]
+                        break
+                if cve_id:
+                    results.append(f"{cve_id} - {description}" if description else cve_id)
+            if results:
+                self._CVE_CACHE[keyword] = results
+                self._CVE_CACHE_TTL = now_ts
+                return results
+        except (TypeError, ValueError, json.JSONDecodeError) as e:
+            logging.getLogger(__name__).debug(f"NVD API parse failed for '{keyword}': {e}")
         return None
 
     def _generate_cve_lookup_sync(self, technologies: List[str]) -> List[Dict]:

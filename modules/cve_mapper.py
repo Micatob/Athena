@@ -5,9 +5,80 @@ import re
 import sqlite3
 import os
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
+
+# --------------------------------------------------------------------------
+# Process-wide NVD rate gate (bug 3).
+#
+# The async client (CVEMapper._nvd_get) and the synchronous report-generation
+# client (reporting._query_nvd_api_sync) used to keep two independent
+# timestamps, so a scan could draw up to *double* one IP's request budget and
+# earn 403s / IP throttling.  A single module-level timestamp makes every NVD
+# caller in the process share one budget and one API key.
+# --------------------------------------------------------------------------
+_NVD_LAST = 0.0
+_NVD_USER_AGENT = 'Athena-Security-Suite/3.0'
+
+
+def nvd_api_key() -> str:
+    """NVD API key from the environment ('' when unauthenticated)."""
+    return os.environ.get('NVD_API_KEY', '').strip()
+
+
+def nvd_gap() -> float:
+    """Seconds required between NVD requests: 5 req/30s anonymously
+    (6.2s), 50 req/30s with ``NVD_API_KEY`` (0.6s)."""
+    return 0.6 if nvd_api_key() else 6.2
+
+
+def nvd_wait_seconds() -> float:
+    """How long to block before the next request stays inside the budget."""
+    return max(0.0, _NVD_LAST + nvd_gap() - time.time())
+
+
+def nvd_stamp() -> None:
+    """Record that a request was just issued (success or failure)."""
+    global _NVD_LAST
+    _NVD_LAST = time.time()
+
+
+def nvd_fetch_sync(params: Dict[str, Any],
+                   timeout: int = 20) -> Optional[Dict[str, Any]]:
+    """One rate-limited, API-key-aware, connection-closing NVD request.
+
+    Synchronous counterpart to :meth:`CVEMapper._nvd_get` that shares the
+    same process-wide gate and API key, so report generation can never
+    exceed one IP's rate budget (bug 3).  Never raises.
+    """
+    if nvd_api_key():
+        params = {**params, 'apiKey': nvd_api_key()}
+    url = ('https://services.nvd.nist.gov/rest/json/cves/2.0?'
+           + urllib.parse.urlencode(params))
+    wait = nvd_wait_seconds()
+    if wait > 0:
+        time.sleep(wait)
+    for attempt in (1, 2):
+        try:
+            req = urllib.request.Request(
+                url, headers={'User-Agent': _NVD_USER_AGENT})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                code, body = resp.getcode(), resp.read()
+            nvd_stamp()
+            if code == 200:
+                return json.loads(body.decode('utf-8'))
+            return None
+        except Exception as e:                      # noqa: BLE001
+            nvd_stamp()
+            logging.getLogger(__name__).debug(
+                'NVD request failed (attempt %d): %s', attempt, e)
+            if attempt == 1:
+                time.sleep(3.0)                     # transient 503/timeout
+    return None
 
 
 @dataclass
@@ -336,9 +407,9 @@ class CVEMapper:
         self._cache_ttl: Dict[str, float] = {}
         self._cache_duration = 3600
         self.db_path = db_path
-        #: NVD rate-limit gate: unauthenticated = 5 req/30s (6.2s spacing);
-        #: with NVD_API_KEY env set = 50 req/30s (0.6s spacing).
-        self._nvd_last = 0.0
+        # NOTE: the NVD rate-limit gate now lives at module scope
+        # (_NVD_LAST / nvd_wait_seconds) so both NVD clients share one
+        # per-IP budget instead of drifting apart (bug 3).
 
     def _get_cvss_severity(self, score: float) -> str:
         for severity, threshold in sorted(SEVERITY_THRESHOLDS.items(), key=lambda x: -x[1]):
@@ -372,21 +443,22 @@ class CVEMapper:
         return results
 
     async def _nvd_get(self, params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """One rate-limited, retried NVD API 2.0 request.  Never raises."""
-        import urllib.request, urllib.parse
-        api_key = os.environ.get('NVD_API_KEY', '').strip()
-        if api_key:
-            params = {**params, 'apiKey': api_key}
+        """One rate-limited, retried NVD API 2.0 request.  Never raises.
+
+        Uses the *process-wide* gate (``nvd_wait_seconds`` / ``nvd_stamp``)
+        so it shares one IP budget with the synchronous report client.
+        """
+        if nvd_api_key():
+            params = {**params, 'apiKey': nvd_api_key()}
         url = ('https://services.nvd.nist.gov/rest/json/cves/2.0?'
                + urllib.parse.urlencode(params))
-        gap = 0.6 if api_key else 6.2
-        wait = self._nvd_last + gap - time.time()
+        wait = nvd_wait_seconds()
         if wait > 0:
             await asyncio.sleep(wait)
         for attempt in (1, 2):
             try:
                 req = urllib.request.Request(
-                    url, headers={'User-Agent': 'Athena-Security-Suite/3.0'})
+                    url, headers={'User-Agent': _NVD_USER_AGENT})
                 loop = asyncio.get_event_loop()
 
                 def _open() -> Tuple[int, bytes]:
@@ -397,12 +469,12 @@ class CVEMapper:
                         return resp.getcode(), resp.read()
 
                 code, body = await loop.run_in_executor(None, _open)
-                self._nvd_last = time.time()
+                nvd_stamp()
                 if code == 200:
                     return json.loads(body.decode('utf-8'))
                 return None
             except Exception as e:
-                self._nvd_last = time.time()
+                nvd_stamp()
                 self.logger.debug('NVD request failed (attempt %d): %s', attempt, e)
                 if attempt == 1:
                     await asyncio.sleep(3.0)   # transient 503/timeout: one retry
