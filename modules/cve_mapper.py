@@ -129,7 +129,6 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '1.22.0': [('CVE-2022-41741', 'Memory disclosure in ngx_http_mp4_module', 7.5, False)],
         '1.21.0': [('CVE-2021-3618', 'ALPACA TLS triple handshake attack', 5.9, False)],
         '1.20.0': [('CVE-2021-23017', 'DNS Spoofing via resolver', 7.5, False)],
-        '1.18.0': [('CVE-2020-11724', 'HTTP/2 HPACK table DoS', 7.5, False)],
         '1.16.1': [('CVE-2019-20372', 'Directory traversal in error_page', 7.5, False)],
         '1.14.0': [('CVE-2018-16845', 'Memory disclosure in MP4 module', 7.5, False)],
         '1.13.0': [('CVE-2017-7529', 'Integer overflow in range filter', 7.5, True)],
@@ -139,7 +138,6 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '8.1.0': [('CVE-2021-21703', 'Local privilege escalation in PHP-FPM', 7.8, True)],
         '8.0.0': [('CVE-2021-21703', 'Local privilege escalation in PHP-FPM', 7.8, True)],
         '7.4.30': [('CVE-2022-31631', 'SQL injection via PDO', 9.8, True)],
-        '7.4.28': [('CVE-2022-2405', 'XSS in FPM status page', 6.1, True)],
         '7.4.0': [('CVE-2019-11048', 'HTTP header injection via LDAP', 7.5, False)],
         '7.3.0': [('CVE-2018-17082', 'URL heap corruption in EXIF parser', 7.5, False)],
         '7.1.0': [('CVE-2017-16642', 'Invalid pointer in FILTER_VALIDATE_EMAIL', 5.0, False)],
@@ -148,9 +146,7 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '5.4.0': [('CVE-2013-1643', 'SOAP client XXE injection', 7.5, True)],
     },
     'wordpress': {
-        '6.4.0': [('CVE-2023-6896', 'XSS via shortcode in post content', 6.1, True)],
         '6.3.0': [('CVE-2023-39999', 'Open redirect via wp_validate_redirect', 6.1, False)],
-        '6.2.0': [('CVE-2023-2854', 'Stored XSS via block attributes', 6.1, True)],
         '6.1.0': [('CVE-2022-3590', 'Stored XSS via Custom CSS', 6.1, True)],
         '5.9.0': [('CVE-2022-21661', 'SQL injection via WP_Term_Query', 9.8, True)],
         '5.8.0': [('CVE-2021-39200', 'Information disclosure via REST API', 4.3, False)],
@@ -159,7 +155,6 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '4.7.0': [('CVE-2016-10033', 'RCE via PHPMailer', 9.8, True)],
     },
     'drupal': {
-        '9.2.0': [('CVE-2021-32780', 'SSRF in Drupal 9.2', 7.5, True)],
         '9.0.0': [('CVE-2020-13671', 'XSS via RSS feed aggregation', 6.1, True)],
         '8.6.0': [('CVE-2019-6339', 'RCE via Phar deserialization', 9.8, True)],
         '7.58': [('CVE-2018-7600', 'Drupalgeddon RCE (SA-CORE-2018-002)', 9.8, True)],
@@ -171,11 +166,8 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '3.4.0': [('CVE-2015-8562', 'RCE via sessions', 9.8, True)],
     },
     'laravel': {
-        '10.0.0': [('CVE-2023-24209', 'Mass assignment in Eloquent', 7.5, False)],
         '9.0.0': [('CVE-2022-31279', 'SQL injection via DB::raw()', 9.8, True)],
         '8.0.0': [('CVE-2021-3129', 'Ignition RCE (debug mode)', 9.8, True)],
-        '7.0.0': [('CVE-2020-19347', 'PDO truncation SQL injection', 7.5, True)],
-        '6.0.0': [('CVE-2020-11022', 'XSS in Blade templating', 6.1, True)],
     },
     'tomcat': {
         '9.0.0': [('CVE-2018-8037', 'Open redirection via /..;param', 5.0, False)],
@@ -195,7 +187,6 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '7.0': [('CVE-2015-6564', 'Privilege escalation via sshd PAM', 7.8, True)],
     },
     'mysql': {
-        '8.0.25': [('CVE-2022-21292', 'DoS via subquery optimization', 5.0, False)],
         '8.0.0': [('CVE-2018-2767', 'DoS via optimizer', 5.0, False)],
         '5.7.0': [('CVE-2017-3313', 'RCE via yaSSL', 9.8, True)],
         '5.6.0': [('CVE-2016-6662', 'RCE via crafted my.cnf', 9.8, True)],
@@ -233,10 +224,8 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '3.2.0': [('CVE-2016-8339', 'Buffer overflow in cluster process', 7.5, True)],
     },
     'mongodb': {
-        '6.0.0': [('CVE-2022-45169', 'Stored XSS via MongoDB shell', 5.0, False)],
         '5.0.0': [('CVE-2021-32039', 'DoS via crafted queries', 5.0, False)],
         '4.4.0': [('CVE-2020-7921', 'DoS via crafted LDAP query', 5.0, False)],
-        '3.6.0': [('CVE-2017-17427', 'Memory disclosure via crafted request', 5.0, True)],
     },
     'docker': {
         '20.10.0': [('CVE-2021-41091', 'Moby information disclosure', 7.5, True)],
@@ -251,9 +240,7 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '1.20.0': [('CVE-2020-8554', 'MITM via ExternalName services', 7.5, True)],
     },
     'gitlab': {
-        '15.0.0': [('CVE-2022-1946', 'XSS via RDoc documentation', 6.1, True)],
         '14.0.0': [('CVE-2021-22205', 'Unauthenticated RCE via ExifTool', 9.9, True)],
-        '13.0.0': [('CVE-2020-13258', 'SSRF via CI job token', 6.5, False)],
     },
     'jenkins': {
         '2.300': [('CVE-2022-45387', 'RCE via crafted config file', 9.9, True)],
@@ -262,7 +249,6 @@ CURATED_DB: Dict[str, Dict[str, List[Tuple[str, str, float, bool]]]] = {
         '2.0': [('CVE-2018-1000861', 'RCE via crafted URL', 9.8, True)],
     },
     'grafana': {
-        '9.0.0': [('CVE-2022-21707', 'XSS via alerting settings', 6.1, True)],
         '8.0.0': [('CVE-2021-28146', 'SSRF via data source proxy', 7.5, False)],
         '7.0.0': [('CVE-2020-13379', 'SSRF via avatar URL processing', 7.5, True)],
     },
@@ -315,18 +301,32 @@ def split_name_version(name: str, version: str = '') -> Tuple[str, str]:
     Tech lists often carry the version inline ('PHP 8.0.30') with no
     separate ``version`` key — that mismatch silently disabled every lookup
     before (0 CVEs reported even though NVD works).  Handles both shapes.
+
+    When the caller *does* pass a ``version`` but the name also repeats it,
+    the trailing copy is removed from the product ('PHP 8.0.30' + version
+    '8.0.30' -> ('PHP', '8.0.30')); leaving it in made every ``CPE_MAP`` /
+    ``CURATED_DB`` lookup miss because the key became 'php 8.0.30' (bug 2).
+    Trailing qualifier tags such as '(suspected)' are dropped first so they
+    can't block version extraction (bug 7).
     """
     version = (version or '').strip().lstrip('vV')
-    if version:
-        return name.strip(), version
     name = (name or '').strip()
-    m = _NAME_VERSION_RE.match(name)
+    # Strip trailing '(suspected)'-style tags before any parsing.
+    base_name = re.sub(r'\s*\([^)]*\)\s*$', '', name).strip() or name
+
+    if version:
+        stripped = re.sub(
+            r'[\s/:]+v?' + re.escape(version) + r'$', '', base_name,
+            flags=re.IGNORECASE).strip()
+        return (stripped or base_name), version
+
+    m = _NAME_VERSION_RE.match(base_name)
     if m:
         base = re.sub(r'\(.*?\)$', '', m.group(1)).strip()   # drop '(suspected)'
         ver = m.group(2).lstrip('vV')
         if base and ver and not base.lower().startswith('v'):
             return base, ver
-    return name, ''
+    return base_name, ''
 
 
 class CVEMapper:
@@ -388,11 +388,18 @@ class CVEMapper:
                 req = urllib.request.Request(
                     url, headers={'User-Agent': 'Athena-Security-Suite/3.0'})
                 loop = asyncio.get_event_loop()
-                resp = await loop.run_in_executor(
-                    None, lambda: urllib.request.urlopen(req, timeout=20))
+
+                def _open() -> Tuple[int, bytes]:
+                    # Context manager closes the socket: the response was
+                    # previously left open, leaking one file descriptor per
+                    # NVD request on long scans (bug 8).
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        return resp.getcode(), resp.read()
+
+                code, body = await loop.run_in_executor(None, _open)
                 self._nvd_last = time.time()
-                if resp.getcode() == 200:
-                    return json.loads(resp.read().decode('utf-8'))
+                if code == 200:
+                    return json.loads(body.decode('utf-8'))
                 return None
             except Exception as e:
                 self._nvd_last = time.time()
@@ -403,7 +410,16 @@ class CVEMapper:
 
     @staticmethod
     def _parse_nvd_items(data: Optional[Dict[str, Any]]) -> List[CVEResult]:
-        results: List[CVEResult] = []
+        """Public parser (unchanged contract): CVE results only."""
+        return [res for res, _ in CVEMapper._parse_nvd_pairs(data)]
+
+    @staticmethod
+    def _parse_nvd_pairs(
+            data: Optional[Dict[str, Any]],
+    ) -> List[Tuple[CVEResult, Dict[str, Any]]]:
+        """Like :meth:`_parse_nvd_items` but also returns each raw ``cve``
+        object so callers can inspect ``configurations`` for version ranges."""
+        results: List[Tuple[CVEResult, Dict[str, Any]]] = []
         if not isinstance(data, dict):
             return results
         for item in (data.get('vulnerabilities', []) or []):
@@ -428,24 +444,193 @@ class CVEMapper:
                 entries = metrics.get(key)
                 if entries and isinstance(entries, list) and entries:
                     first = entries[0] if isinstance(entries[0], dict) else {}
-                    score = (first.get('cvssData') or {}).get('baseScore') if isinstance(first.get('cvssData') or {}, dict) else None
+                    cvsd = first.get('cvssData') if isinstance(first.get('cvssData'), dict) else {}
+                    score = cvsd.get('baseScore') if isinstance(cvsd, dict) else None
                     if score is not None:
                         break
-            results.append(CVEResult(cve_id=cve_id, description=str(desc or '')[:300],
-                                     cvss_score=score))
+            results.append((
+                CVEResult(cve_id=cve_id, description=str(desc or '')[:300],
+                          cvss_score=score),
+                cve,
+            ))
         return results
+
+    # ------------------------------------------------------------------
+    # Bug 5: authoritative version-range matching from NVD CPE data.
+    #
+    # NVD carries ``versionStartIncluding`` / ``versionStartExcluding`` /
+    # ``versionEndIncluding`` / ``versionEndExcluding`` on each ``cpeMatch``.
+    # Deciding affectedness from those ranges is authoritative — unlike
+    # guessing from description text.  We only ever DROP a CVE on positive
+    # range evidence of non-coverage, so absence of data keeps current
+    # behaviour (no new false negatives).
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _version_tuple(v: str) -> Tuple[int, ...]:
+        parts: List[int] = []
+        for seg in re.split(r'[.\-+_]', v or ''):
+            m = re.match(r'\d+', seg)
+            parts.append(int(m.group()) if m else 0)
+        return tuple(parts)
+
+    @classmethod
+    def _cmp_version(cls, a: str, b: str) -> int:
+        """-1 / 0 / 1 comparing two version strings numerically."""
+        ta, tb = cls._version_tuple(a), cls._version_tuple(b)
+        n = max(len(ta), len(tb))
+        ta = ta + (0,) * (n - len(ta))
+        tb = tb + (0,) * (n - len(tb))
+        return (ta > tb) - (ta < tb)
+
+    @classmethod
+    def _range_covers(cls, match: Dict[str, Any], version: str) -> Optional[bool]:
+        """True/False when the entry carries range bounds that do/don't cover
+        ``version``; None when it carries no range data at all."""
+        if not isinstance(match, dict):
+            return None
+        si = match.get('versionStartIncluding')
+        se = match.get('versionStartExcluding')
+        ei = match.get('versionEndIncluding')
+        ee = match.get('versionEndExcluding')
+        if not any(v not in (None, '') for v in (si, se, ei, ee)):
+            return None
+        if si not in (None, '') and cls._cmp_version(version, si) < 0:
+            return False
+        if se not in (None, '') and cls._cmp_version(version, se) <= 0:
+            return False
+        if ei not in (None, '') and cls._cmp_version(version, ei) > 0:
+            return False
+        if ee not in (None, '') and cls._cmp_version(version, ee) >= 0:
+            return False
+        return True
+
+    @staticmethod
+    def _criteria_parts(criteria: Any) -> Optional[List[str]]:
+        if not isinstance(criteria, str) or ':' not in criteria:
+            return None
+        parts = criteria.split(':')
+        # cpe:2.3:<part>:<vendor>:<product>:<version>:... -> need index 5
+        if len(parts) < 6:
+            return None
+        return parts
+
+    @classmethod
+    def _vulnerable_cpe_matches(cls, cve_obj: Any, vendor: str,
+                                product: str) -> List[Dict[str, Any]]:
+        """All ``vulnerable`` cpeMatch entries for our vendor:product,
+        across ``configurations[].nodes[]`` and flat ``cpeMatch``."""
+        if not isinstance(cve_obj, dict):
+            return []
+        out: List[Dict[str, Any]] = []
+        configs = cve_obj.get('configurations')
+        if not isinstance(configs, list):
+            return out
+        v_lo, p_lo = vendor.lower(), product.lower()
+
+        def consider(entries: Any) -> None:
+            if not isinstance(entries, list):
+                return
+            for m in entries:
+                if not isinstance(m, dict):
+                    continue
+                if m.get('vulnerable') is False:
+                    continue
+                parts = cls._criteria_parts(m.get('criteria'))
+                if not parts:
+                    continue
+                if parts[3].lower() != v_lo or parts[4].lower() != p_lo:
+                    continue
+                out.append(m)
+
+        for conf in configs:
+            if not isinstance(conf, dict):
+                continue
+            nodes = conf.get('nodes')
+            if isinstance(nodes, list):
+                for node in nodes:
+                    if isinstance(node, dict):
+                        consider(node.get('cpeMatch'))
+            consider(conf.get('cpeMatch'))   # tolerate flat shape
+        return out
+
+    @classmethod
+    def _cve_affects_version(cls, cve_obj: Any, vendor: str, product: str,
+                             version: str) -> Optional[bool]:
+        """Does NVD's CPE data say this CVE affects ``version``?
+
+        True  – range covers target, or a vulnerable CPE pins the exact target.
+        False – range bounds exist for our product and exclude the target.
+        None  – no decisive CPE evidence; caller falls back to text heuristics.
+        """
+        matches = cls._vulnerable_cpe_matches(cve_obj, vendor, product)
+        if not matches:
+            return None
+        # 1) Exact vulnerable CPE pin equal to the target version -> affected.
+        for m in matches:
+            parts = cls._criteria_parts(m.get('criteria'))
+            if not parts:
+                continue
+            crit_ver = parts[5]
+            if crit_ver not in ('*', '-', '', None) and cls._cmp_version(crit_ver, version) == 0:
+                if cls._range_covers(m, version) is not True:
+                    return True
+        # 2) Range evidence decides.
+        saw_range = False
+        for m in matches:
+            covers = cls._range_covers(m, version)
+            if covers is None:
+                continue
+            saw_range = True
+            if covers:
+                return True
+        if saw_range:
+            return False
+        return None
+
+    #: Phrases that, followed by a version, mean the target is already patched.
+    _FIXED_PHRASES = ('before', 'fixed in', 'prior to', 'earlier than')
 
     @staticmethod
     def _already_fixed(description: str, version: str) -> bool:
         """True when a CVE description says it was fixed *at* the version the
         target runs — 'Exim before 4.100.1' does not affect Exim 4.100.1, so
-        matching it would be a false CVE claim in the report."""
+        matching it would be a false CVE claim in the report.
+
+        The version must terminate at a version boundary.  A raw substring
+        test ('before 2.4.5' in 'before 2.4.50') wrongly marked a still-
+        vulnerable 2.4.5 target as patched and silently dropped real CVEs
+        (bug 1).  ``(?![\\d.])`` rejects a longer version that merely starts
+        with the target version.
+        """
         d = (description or '').lower()
-        v = (version or '').lower()
+        v = (version or '').strip().lower()
         if not d or not v:
             return False
-        return any(p in d for p in (f'before {v}', f'fixed in {v}',
-                                    f'prior to {v}', f'earlier than {v}'))
+        esc = re.escape(v)
+        guard = r'(?![\d.])'
+        return any(
+            re.search(rf'\b{re.escape(p)}\s+{esc}{guard}', d)
+            for p in CVEMapper._FIXED_PHRASES
+        )
+
+    @classmethod
+    def _should_drop(cls, cve_obj: Any, result: 'CVEResult', vendor: str,
+                     product: str, version: str) -> bool:
+        """Should this CVE be excluded for a target running ``version``?
+
+        NVD's CPE version-range data wins when present (bug 5): if the bounds
+        exist and exclude the target, drop it.  Otherwise fall back to the
+        description heuristic (bug 1).  When neither source has an opinion we
+        KEEP the CVE — we only drop on positive evidence the target is
+        patched, so no new false negatives are introduced.
+        """
+        verdict = cls._cve_affects_version(cve_obj, vendor, product, version)
+        if verdict is False:
+            return True           # range bounds exclude the target version
+        if verdict is True:
+            return False          # range bounds cover the target version
+        return cls._already_fixed(result.description, version)
 
     async def _lookup_live(self, name_lower: str, name: str,
                            version: str) -> List[CVEResult]:
@@ -478,22 +663,30 @@ class CVEMapper:
                     'virtualMatchString':
                         f'cpe:2.3:a:{vendor}:{prod}:{ver_variant}:*:*:*:*:*:*:*',
                         'resultsPerPage': 20})
-                found = self._parse_nvd_items(data)
-                if found:
+                pairs = self._parse_nvd_pairs(data)
+                if pairs:
                     seen = set()
-                    for c in found:
+                    for c, raw in pairs:
                         if c.cve_id in seen:
                             continue
                         seen.add(c.cve_id)
-                        if self._already_fixed(c.description, version):
-                            continue      # patched at target's version
+                        if self._should_drop(raw, c, vendor, prod, version):
+                            continue
                         cves.append(c)
                     break
         if not cves:
             data = await self._nvd_get({'keywordSearch': f'{name} {version}',
                                         'resultsPerPage': 10})
-            cves = [c for c in self._parse_nvd_items(data)
-                    if not self._already_fixed(c.description, version)]
+            # product is only set when CPE_MAP knows this tech; without a
+            # vendor:product pair there are no ranges to check, so we fall
+            # back to the text heuristic alone.
+            for c, raw in self._parse_nvd_pairs(data):
+                if product and self._should_drop(
+                        raw, c, product[0], product[1], version):
+                    continue
+                elif self._already_fixed(c.description, version):
+                    continue
+                cves.append(c)
         if cves:
             self._cache[cache_key] = cves
             self._cache_ttl[cache_key] = now

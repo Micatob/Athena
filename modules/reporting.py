@@ -1069,7 +1069,6 @@ class ReportGenerator:
                 '1.22.0': ['CVE-2022-41741 - Memory disclosure in ngx_http_mp4_module'],
                 '1.21.0': ['CVE-2021-3618 - ALPACA TLS triple handshake attack'],
                 '1.20.0': ['CVE-2021-23017 - DNS Spoofing via resolver (affects 0.6.18-1.20.0)'],
-                '1.18.0': ['CVE-2020-11724 - HTTP/2 HPACK table DoS'],
                 '1.16.1': ['CVE-2019-20372 - Directory traversal in error_page'],
                 '1.14.0': ['CVE-2018-16845 - Memory disclosure in MP4 module'],
                 '1.13.0': ['CVE-2017-7529 - Integer overflow in range filter'],
@@ -1085,7 +1084,6 @@ class ReportGenerator:
                 '8.0.0': ['CVE-2021-21703 - Local privilege escalation in PHP-FPM'],
                 '7.4.33': ['CVE-2023-3247 - FILTER_VALIDATE_URL bypass'],
                 '7.4.30': ['CVE-2022-31631 - SQL injection via PDO'],
-                '7.4.28': ['CVE-2022-2405 - XSS in FPM status page'],
                 '7.4.0': ['CVE-2019-11048 - HTTP header injection via LDAP'],
                 '7.3.0': ['CVE-2018-17082 - URL heap corruption in EXIF parser'],
                 '7.2.0': ['CVE-2018-10545 - Infinite loop in DBM database handler'],
@@ -1097,9 +1095,7 @@ class ReportGenerator:
             },
             'wordpress': {
                 '6.5.0': ['CVE-2024-2560 - Stored XSS via HTML tags in comments'],
-                '6.4.0': ['CVE-2023-6896 - XSS via shortcode in post content'],
                 '6.3.0': ['CVE-2023-39999 - Open redirect via wp_validate_redirect'],
-                '6.2.0': ['CVE-2023-2854 - Stored XSS via block attributes'],
                 '6.1.0': ['CVE-2022-3590 - Stored XSS via the Custom CSS feature'],
                 '6.0.0': ['CVE-2022-29468 - Stored XSS via plugin upload'],
                 '5.9.0': ['CVE-2022-21661 - SQL injection via WP_Term_Query'],
@@ -1119,7 +1115,6 @@ class ReportGenerator:
                 '9.5.0': ['CVE-2023-31250 - Open redirect via drupal_goto'],
                 '9.4.0': ['CVE-2022-25271 - Access bypass in workflows'],
                 '9.3.0': ['CVE-2022-22947 - Open redirect in login'],
-                '9.2.0': ['CVE-2021-32780 - Server-side request forgery'],
                 '9.0.0': ['CVE-2020-13671 - XSS via RSS feed aggregation'],
                 '8.9.0': ['CVE-2021-32677 - Third-party library XSS'],
                 '8.8.0': ['CVE-2020-13664 - Arbitrary PHP code execution via file upload'],
@@ -1151,12 +1146,9 @@ class ReportGenerator:
                 '2.0.0': ['CVE-2018-6471 - Arbitrary file read via downloader'],
             },
             'laravel': {
-                '10.0.0': ['CVE-2023-24209 - Mass assignment vulnerability in Eloquent'],
                 '9.0.0': ['CVE-2022-31279 - SQL injection via DB::raw()'],
                 '8.80': ['CVE-2022-25828 - OAuth bypass in Socialite'],
                 '8.0.0': ['CVE-2021-3129 - Ignition RCE (debug mode)'],
-                '7.0.0': ['CVE-2020-19347 - PDO truncation SQL injection'],
-                '6.0.0': ['CVE-2020-11022 - XSS in Blade templating'],
                 '5.8.0': ['CVE-2019-11051 - XSS in markdown parser'],
             },
             'tomcat': {
@@ -1189,7 +1181,6 @@ class ReportGenerator:
             'mysql': {
                 '8.0.34': ['CVE-2023-22108 - Buffer overflow in InnoDB'],
                 '8.0.30': ['CVE-2022-47047 - DoS via crafted SQL query'],
-                '8.0.25': ['CVE-2022-21292 - DoS via subquery optimization'],
                 '8.0.0': ['CVE-2018-2767 - DoS via optimizer'],
                 '5.7.0': ['CVE-2017-3313 - Remote code execution via yaSSL'],
                 '5.6.0': ['CVE-2016-6662 - RCE via crafted my.cnf'],
@@ -1239,11 +1230,9 @@ class ReportGenerator:
             },
             'mongodb': {
                 '7.0.0': ['CVE-2023-22130 - DoS via crafted BSON input'],
-                '6.0.0': ['CVE-2022-45169 - Stored XSS via MongoDB shell'],
                 '5.0.0': ['CVE-2021-32039 - DoS via crafted queries'],
                 '4.4.0': ['CVE-2020-7921 - DoS via crafted LDAP query'],
                 '4.2.0': ['CVE-2019-20976 - DoS via crafted LDAP bind'],
-                '3.6.0': ['CVE-2017-17427 - Memory disclosure via crafted request'],
             },
             'docker': {
                 '24.0.0': ['CVE-2023-26054 - Buildkit privilege escalation via cache mounts'],
@@ -1261,9 +1250,7 @@ class ReportGenerator:
             },
             'gitlab': {
                 '16.0.0': ['CVE-2023-2743 - Arbitrary file read via CI artifacts'],
-                '15.0.0': ['CVE-2022-1946 - XSS via RDoc documentation'],
                 '14.0.0': ['CVE-2021-22205 - Unauthenticated RCE via ExifTool'],
-                '13.0.0': ['CVE-2020-13258 - SSRF via CI job token'],
             },
             'jenkins': {
                 '2.400': ['CVE-2023-27899 - RCE via XStream deserialization'],
@@ -1274,7 +1261,6 @@ class ReportGenerator:
             },
             'grafana': {
                 '10.0.0': ['CVE-2023-3128 - SSRF via data source proxy'],
-                '9.0.0': ['CVE-2022-21707 - XSS via alerting settings'],
                 '8.0.0': ['CVE-2021-28146 - SSRF via data source proxy'],
                 '7.0.0': ['CVE-2020-13379 - SSRF via avatar URL processing'],
             },
