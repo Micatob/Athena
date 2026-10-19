@@ -34,6 +34,7 @@ from modules.operation_control import OperationGate
 from modules.cleanup_manager import CleanupManager
 from modules import console as con
 from modules.console import cprint
+from modules.athena_agent_integration import AthenaAgentAdapter, AthenaAgentConfig
 
 try:
     from modules.post_exploitation.orchestrator import PostOrchestrator
@@ -362,6 +363,21 @@ Examples:
                              help='RoE JSON file (targets, exclusions, allowed_techniques, window)')
     omega_group.add_argument('--list-settings', action='store_true',
                              help='List the Omega settings registry and exit')
+
+    agent_group = parser.add_argument_group('Athena agent scanning (AI-guided vuln assessment)')
+    agent_group.add_argument('--agents', action='store_true',
+                             help='Enable Athena agent-based vulnerability scanning '
+                                  '(AI agents guided by Athena skill packs per vulnerability family)')
+    agent_group.add_argument('--agents-max-turns', type=int, default=500,
+                             help='Max LLM turns for Athena agent scanning (default: 500)')
+    agent_group.add_argument('--agents-max-budget-usd', type=float, default=None,
+                             help='Max LLM cost in USD for Athena agent scanning (default: unlimited)')
+    agent_group.add_argument('--agents-budget-policy', choices=['stop', 'pause'], default='stop',
+                             help='Budget policy when limit reached: stop or pause (default: stop)')
+    agent_group.add_argument('--agents-no-resume', action='store_true',
+                             help='Disable Athena agent checkpoint/resume')
+    agent_group.add_argument('--agents-no-threat-model', action='store_true',
+                             help='Disable Athena threat modeling')
     return parser.parse_args()
 
 
@@ -1544,7 +1560,8 @@ def generate_report(target: str, discovery: Dict[str, Any], vulnerabilities: Lis
                     ai_analysis: Dict[str, Any] = None,
                     exploitation: Dict[str, Any] = None,
                     external_tools: List[Dict[str, Any]] = None,
-                    correlation: Dict[str, Any] = None) -> str:
+                    correlation: Dict[str, Any] = None,
+                    athena_agent_results: Dict[str, Any] = None) -> str:
     report_gen = ReportGenerator()
     # Defensive defaults: any phase may hand back None (timeout, WAF block,
     # AI rate-limit). Report generation must never crash on that.
@@ -1559,6 +1576,8 @@ def generate_report(target: str, discovery: Dict[str, Any], vulnerabilities: Lis
     }
     if correlation and isinstance(correlation, dict):
         report_data['correlation'] = correlation
+    if athena_agent_results and isinstance(athena_agent_results, dict):
+        report_data['athena_agent_results'] = athena_agent_results
     if ai_analysis:
         report_data['ai_analysis'] = ai_analysis
     if external_tools:
@@ -3214,6 +3233,70 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
             if args.pause:
                 input("  [*] Paused. Press Enter to continue...")
 
+        # --- Athena agent scanning: AI-guided vulnerability assessment ---
+        # Athena specialist agents (one per vulnerability family) apply
+        # Athena skill markdown to the discovered URLs. Outputs are AI
+        # assessments (hypotheses) that join the finding set for deterministic
+        # validation - never treated as confirmed findings on their own.
+        agent_assessments: List[Dict[str, Any]] = []
+        agent_families: List[str] = []
+        if getattr(args, 'agents', False) and args.mode in ('full', 'all', 'vuln', 'recon'):
+            try:
+                agent_cfg = AthenaAgentConfig(
+                    enabled=True,
+                    max_turns=args.agents_max_turns,
+                    max_budget_usd=args.agents_max_budget_usd,
+                    budget_policy=args.agents_budget_policy,
+                    resume_enabled=not args.agents_no_resume,
+                    threat_modeling=not args.agents_no_threat_model,
+                )
+                adapter = AthenaAgentAdapter(agent_cfg)
+                scan_urls_list = [u for u in (scan_urls or []) if isinstance(u, str)]
+                # Vuln families to assess: cover the families Athena skills know
+                vuln_families = [
+                    "sql_injection", "xss", "ssrf", "rce", "xxe", "ssti",
+                    "path_traversal_lfi_rfi", "nosql_injection", "open_redirect",
+                    "csrf", "idor", "authentication_jwt",
+                    "broken_function_level_authorization", "insecure_deserialization",
+                    "insecure_file_uploads", "llm_prompt_injection", "mass_assignment",
+                    "prototype_pollution", "race_conditions", "semantic_confusion",
+                    "subdomain_takeover", "weak_password_detection",
+                ]
+                agent_out = await adapter.run(
+                    target=target,
+                    urls=scan_urls_list,
+                    vuln_families=vuln_families,
+                    waf_info=waf_info,
+                    technologies=discovery_results.get('technologies_with_confidence', [])
+                    or discovery_results.get('technologies', []),
+                    scan_id=f"athena-{target.replace('://', '-').replace('/', '-').replace(':', '-')}",
+                )
+                if agent_out.get('agents'):
+                    agent_families = agent_out.get('families', [])
+                    raw_assessments = agent_out.get('assessments', [])
+                    # Convert Athena agent assessments into Athena finding shape
+                    for idx, a in enumerate(raw_assessments):
+                        if not isinstance(a, dict):
+                            continue
+                        agent_assessments.append({
+                            'id': f'athena-agent-{idx}',
+                            'type': str(a.get('family', 'ai-assessment')),
+                            'url': str(a.get('url', target)),
+                            'severity': str(a.get('severity', 'info')).upper(),
+                            'description': str(a.get('reasoning', ''))[:1000],
+                            'payload': str(a.get('payload', '') or ''),
+                            'confidence': str(a.get('confidence', 'medium')),
+                            'state': 'discovered',  # AI hypothesis, needs deterministic validation
+                            'source': f'athena_agent_{a.get("family", "unknown")}',
+                            'verified': False,
+                            'evidence': {'ai_assessment': True, 'family': a.get('family', '')},
+                        })
+                    cprint(f"  [+] Athena agents: {len(agent_families)} family(ies), "
+                           f"{len(agent_assessments)} AI assessment(s) "
+                           f"(provider: {agent_out.get('provider', 'none')})")
+            except Exception as exc:
+                cprint(f"  [!] Athena agent scanning skipped: {exc}")
+
         if args.mode in ('full', 'all', 'bruteforce', 'recon'):
             async def _run_bruteforce_stage():
                 with _phase('bruteforce'):
@@ -3298,6 +3381,14 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
         # Run AI analysis and filter false positives.
         # Never let an AI failure kill the scan: triage is advisory only.
         ai_analysis: Dict[str, Any] = {}
+        # Merge Athena agent assessments into the finding set so they go through
+        # AI triage, deterministic validation, and reporting alongside native
+        # scanner findings.  They are marked state='discovered' (hypothesis)
+        # and never treated as confirmed on their own.
+        if agent_assessments:
+            vulnerabilities = list(vulnerabilities or []) + agent_assessments
+            cprint(f"  [*] Merged {len(agent_assessments)} Athena agent assessment(s) "
+                   f"into the finding set for triage and validation")
         if vulnerabilities or discovery_results:
             async def _run_ai_stage():
                 try:
@@ -3418,6 +3509,12 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                 exploitation=exploitation_summary,
                 external_tools=external_tools,
                 correlation=correlation_stats,
+                athena_agent_results={
+                    'enabled': getattr(args, 'agents', False),
+                    'families': agent_families,
+                    'assessments': agent_assessments,
+                    'total_turns': getattr(adapter, '_turn_count', 0) if 'adapter' in dir() else 0,
+                } if getattr(args, 'agents', False) else None,
             )
             _record_scan_history(target, args, vulnerabilities,
                                  output_path, status="complete")

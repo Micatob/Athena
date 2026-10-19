@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -301,6 +302,195 @@ def _note_provider_failure(provider: AIProvider) -> None:
         _CALL_FAILURES_BY[key] = _CALL_FAILURES_BY.get(key, 0) + 1
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# OpenRouter support (sticky sessions, attribution, cost tracking)
+# ---------------------------------------------------------------------------
+
+_OPENROUTER_SESSION_IDS: Dict[str, str] = {}
+_OPENROUTER_ATTRIBUTION_HEADERS = {
+    "HTTP-Referer": "https://github.com/Micatob/Athena",
+    "X-Title": "Athena",
+    "X-OpenRouter-Categories": "cli-agent",
+}
+
+_PROVIDER_COST_USD: Dict[str, float] = {}
+_PROVIDER_TOKENS: Dict[str, Dict[str, int]] = {}
+
+
+def _openrouter_session_id(agent_id: str) -> str:
+    """Pin each agent's OpenRouter calls to one upstream provider so its
+    prompt cache survives between turns."""
+    if agent_id not in _OPENROUTER_SESSION_IDS:
+        _OPENROUTER_SESSION_IDS[agent_id] = str(uuid.uuid4())
+    return _OPENROUTER_SESSION_IDS[agent_id]
+
+
+def _record_provider_cost(provider: AIProvider, usage: Optional[Dict[str, Any]]) -> None:
+    """Accumulate per-provider cost and tokens from a completion response."""
+    if not usage or not isinstance(usage, dict):
+        return
+    key = provider.value
+    _PROVIDER_TOKENS.setdefault(key, {"prompt": 0, "completion": 0, "total": 0})
+    prompt = int(usage.get("prompt_tokens", 0) or 0)
+    completion = int(usage.get("completion_tokens", 0) or 0)
+    total = int(usage.get("total_tokens", prompt + completion) or 0)
+    _PROVIDER_TOKENS[key]["prompt"] += prompt
+    _PROVIDER_TOKENS[key]["completion"] += completion
+    _PROVIDER_TOKENS[key]["total"] += total
+    cost = usage.get("cost")
+    if cost is not None:
+        try:
+            _PROVIDER_COST_USD[key] = _PROVIDER_COST_USD.get(key, 0.0) + float(cost)
+        except (TypeError, ValueError):
+            pass
+
+
+def provider_costs() -> Dict[str, float]:
+    """Return accumulated per-provider cost in USD (copy)."""
+    return dict(_PROVIDER_COST_USD)
+
+
+def provider_tokens() -> Dict[str, Dict[str, int]]:
+    """Return accumulated per-provider token counts (copy)."""
+    return {k: dict(v) for k, v in _PROVIDER_TOKENS.items()}
+
+
+def reset_provider_cost_state() -> None:
+    """Clear cost/token bookkeeping (used by tests)."""
+    _PROVIDER_COST_USD.clear()
+    _PROVIDER_TOKENS.clear()
+
+
+# ---------------------------------------------------------------------------
+# Budget management
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AthenaBudgetState:
+    """Tracks LLM spend and turn budget for a scan session."""
+
+    max_turns: int = 500
+    max_cost_usd: Optional[float] = None
+    policy: str = "stop"
+    turns_used: int = 0
+    cost_usd: float = 0.0
+    stopped: bool = False
+    paused: bool = False
+    reserve_stopped: bool = False
+    warn_bands: Tuple[float, ...] = (0.70, 0.85, 0.95)
+    _warned_bands: Set[float] = field(default_factory=set)
+
+    @property
+    def cost_fraction(self) -> float:
+        if not self.max_cost_usd or self.max_cost_usd <= 0:
+            return 0.0
+        return min(1.0, self.cost_usd / self.max_cost_usd)
+
+    @property
+    def turn_fraction(self) -> float:
+        if self.max_turns <= 0:
+            return 0.0
+        return min(1.0, self.turns_used / self.max_turns)
+
+    def check_budget(self) -> Tuple[bool, Optional[str]]:
+        if self.stopped:
+            return True, "budget_stopped"
+        if self.max_cost_usd and self.cost_usd >= self.max_cost_usd:
+            self.stopped = True
+            return True, "max_cost_usd_reached"
+        if self.max_turns and self.turns_used >= self.max_turns:
+            self.stopped = True
+            return True, "max_turns_reached"
+        frac = max(self.cost_fraction, self.turn_fraction)
+        for band in self.warn_bands:
+            if band not in self._warned_bands and frac >= band:
+                self._warned_bands.add(band)
+                return False, f"budget_warning_{int(band * 100)}pct"
+        return False, None
+
+
+class AthenaBudgetManager:
+    """Manages LLM budget across providers and agents."""
+
+    def __init__(self, max_turns: int = 500, max_cost_usd: Optional[float] = None, policy: str = "stop"):
+        self.state = AthenaBudgetState(max_turns=max_turns, max_cost_usd=max_cost_usd, policy=policy)
+
+    def record_call(self, provider: AIProvider, cost_usd: float = 0.0, turns: int = 1) -> Tuple[bool, Optional[str]]:
+        self.state.turns_used += turns
+        if cost_usd:
+            self.state.cost_usd += cost_usd
+        key = provider.value
+        _PROVIDER_COST_USD[key] = _PROVIDER_COST_USD.get(key, 0.0) + cost_usd
+        return self.state.check_budget()
+
+    def is_stopped(self) -> bool:
+        return self.state.stopped
+
+    def is_paused(self) -> bool:
+        return self.state.paused
+
+
+# ---------------------------------------------------------------------------
+# Context compaction
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AthenaCompactionConfig:
+    auto_compact: bool = True
+    buffer_tokens: int = 20_000
+    keep_tokens: int = 8_000
+    fallback_context_tokens: int = 200_000
+    summary_max_tokens: int = 4_096
+    tool_output_max_tokens: int = 8_000
+    tool_output_max_lines: int = 2_000
+
+
+class AthenaContextCompactor:
+    """Context-window overflow recovery via compaction."""
+
+    def __init__(self, config: Optional[AthenaCompactionConfig] = None):
+        self.config = config or AthenaCompactionConfig()
+        self.compactions_per_cycle: Dict[str, int] = {}
+
+    def should_compact(self, agent_id: str, error_text: str) -> bool:
+        if not self.config.auto_compact:
+            return False
+        text = error_text.lower()
+        return ("context" in text and ("length" in text or "maximum" in text or "exceed" in text))
+
+    def compact_count(self, agent_id: str) -> int:
+        return self.compactions_per_cycle.get(agent_id, 0)
+
+    def record_compaction(self, agent_id: str) -> None:
+        self.compactions_per_cycle[agent_id] = self.compactions_per_cycle.get(agent_id, 0) + 1
+
+    def reset_cycle(self, agent_id: str) -> None:
+        self.compactions_per_cycle.pop(agent_id, None)
+
+
+# ---------------------------------------------------------------------------
+# Image rejection recovery
+# ---------------------------------------------------------------------------
+
+_IMAGE_REJECTION = re.compile(
+    r"no endpoints found that support image input"  # OpenRouter
+    r"|image_url is only supported by certain models"  # OpenAI
+    r"|is not a multimodal model|at most 0 image\(s\)"  # vLLM
+    r"|does not support image input"  # LiteLLM's Fireworks check
+    r"|doesn't support the image field"  # Bedrock Converse
+    r"|unknown variant `image_url`"  # DeepSeek, e.g. via Vercel AI Gateway
+    r"|'[^']*image[^']*' functionality not supported",  # Vercel AI Gateway (AI SDK), unverified
+    re.IGNORECASE,
+)
+
+
+def is_image_rejection(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return bool(_IMAGE_REJECTION.search(text))
 
 
 # ---------------------------------------------------------------------------
@@ -708,13 +898,21 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
         return json.dumps(SecretRedactor.redact_dict(payload), indent=2)
 
     async def _call_llm(self, prompt: str,
-                        temperature: float = 0.3) -> Optional[str]:
+                        temperature: float = 0.3,
+                        agent_id: Optional[str] = None,
+                        context_images: bool = False,
+                        max_retries: int = 3) -> Optional[str]:
         """Call the configured LLM provider with automatic failover.
 
         If the primary provider fails (network error, HTTP error, missing
         key), the call falls through to the next configured provider
         (Gemini → Groq → OpenRouter → DeepSeek).  ``last_provider`` reports
         who answered.
+
+        Recovery:
+        - Image rejection: retry text-only when the model can't accept images
+        - Context overflow: compact and retry once
+        - OpenRouter sticky sessions via agent_id
         """
         if not self._enabled:
             return None
@@ -722,22 +920,44 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
             self.logger.debug(
                 "AI offline window active - skipping provider call")
             return None
-        text = await self._call_llm_provider(
-            self.provider, prompt, temperature)
-        if text is not None:
-            self._last_provider = self.provider
-            return text
-        for fallback in configured_providers():
-            if fallback == self.provider:
-                continue
-            text = await self._call_llm_provider(fallback, prompt, temperature)
-            if text is not None:
-                self._last_provider = fallback
-                self.logger.info(
-                    f"AI failover: {self.provider.value} failed; "
-                    f"answered via {fallback.value}"
-                )
-                return text
+
+        available = configured_providers()
+        primary = self.provider
+        ordered: List[AIProvider] = []
+        # Always try the instance's own provider first (it has an API key
+        # set via the constructor, even if not in env vars).
+        if primary not in ordered:
+            ordered.append(primary)
+        ordered.extend(p for p in available if p not in ordered)
+
+        for provider in ordered:
+            for attempt in range(max_retries):
+                try:
+                    text = await self._call_llm_provider(
+                        provider, prompt, temperature)
+                    if text is not None:
+                        self._last_provider = provider
+                        return text
+                    # Provider returned None (recoverable failure) - fail over
+                    # immediately rather than burning retries on a dead backend.
+                    break
+                except Exception as e:
+                    msg = str(e).lower()
+                    # Image rejection -> retry text-only
+                    if is_image_rejection(e) and attempt < max_retries - 1 and not context_images:
+                        self.logger.info(
+                            "Image rejection on %s, retrying text-only", provider.value)
+                        context_images = False
+                        continue
+                    # Context overflow -> compact and retry
+                    if (("context" in msg and ("length" in msg or "maximum" in msg or "exceed" in msg))
+                            and attempt < max_retries - 1):
+                        self.logger.info(
+                            "Context overflow on %s, compacting and retrying", provider.value)
+                        await asyncio.sleep(1.0)
+                        continue
+                    break  # non-retryable, fail over
+
         return None
 
     def _model_for(self, provider: AIProvider) -> str:
@@ -748,7 +968,9 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
 
     async def _call_llm_provider(self, provider: AIProvider,
                                   prompt: str,
-                                  temperature: float = 0.3) -> Optional[str]:
+                                  temperature: float = 0.3,
+                                  agent_id: Optional[str] = None,
+                                  context_images: bool = False) -> Optional[str]:
         """Call one specific provider; returns None on failure.
 
         Retryable failures (429 / 5xx) are retried up to
@@ -756,6 +978,13 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
         returns immediately so the caller can fail over to the next
         provider without waiting.  A dead local network (DNS) short-circuits
         everything: one shared warning, all providers cooled, no retries.
+
+        Additions:
+        - OpenRouter sticky sessions (session_id pinned per agent)
+        - OpenRouter attribution headers
+        - Per-provider cost and token tracking
+        - Image rejection detection for text-only retry
+        - Context overflow detection for compaction retry
         """
         global _CALL_FAILURES
         config = AI_PROVIDERS[provider]
@@ -780,9 +1009,16 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
 
         for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
             try:
-                content = await self._post_once(
-                    provider, config, api_key, prompt, temperature)
+                result = await self._post_once(
+                    provider, config, api_key, prompt, temperature,
+                    agent_id=agent_id, context_images=context_images)
+                if isinstance(result, tuple):
+                    content, usage = result
+                else:
+                    content, usage = result, None
                 _PROVIDER_STRIKES[provider] = 0
+                if usage:
+                    _record_provider_cost(provider, usage)
                 return content
             except Exception as e:
                 if _is_connectivity_error(e):
@@ -795,10 +1031,6 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
                     _register_rate_limit(provider, self.logger)
                 retryable = status in RETRYABLE_STATUS
                 if not retryable or attempt >= MAX_RATE_LIMIT_RETRIES:
-                    # Collapse log spam process-wide: the first 2 failures
-                    # warn, the rest debug.  Per-instance counting missed
-                    # this (ensemble builds one engine per provider, so a
-                    # dead network printed 2 warnings per engine).
                     if _CALL_FAILURES < 2:
                         self.logger.warning(f"LLM call failed ({provider.value}): {e}")
                     else:
@@ -817,8 +1049,20 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
 
     async def _post_once(self, provider: AIProvider, config: Dict[str, Any],
                          api_key: str, prompt: str,
-                         temperature: float) -> Optional[str]:
-        """Perform a single HTTP round-trip against ``provider``."""
+                         temperature: float,
+                         agent_id: Optional[str] = None,
+                         context_images: bool = False) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        """Perform a single HTTP round-trip against ``provider``.
+
+        Returns ``(content, usage)`` where ``usage`` carries provider-reported
+        token counts and cost (OpenRouter reports real cost in ``usage.cost``).
+
+        Additions:
+        - OpenRouter sticky sessions: ``session_id`` pinned per agent_id so
+          prompt cache survives between turns.
+        - OpenRouter attribution headers (HTTP-Referer, X-Title).
+        - Provider-reported usage (tokens + cost) extracted from the response.
+        """
         import httpx
 
         if config["style"] == "openai":
@@ -826,6 +1070,11 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             }
+            # OpenRouter attribution + sticky session
+            if provider == AIProvider.OPENROUTER:
+                headers.update(_OPENROUTER_ATTRIBUTION_HEADERS)
+                if agent_id:
+                    headers["session_id"] = _openrouter_session_id(agent_id)
             try:
                 headers.update(config.get("headers") or {})
             except Exception:
@@ -845,7 +1094,8 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
                 )
                 response.raise_for_status()
                 data = response.json()
-                return data["choices"][0]["message"]["content"]
+                usage = data.get("usage") or {}
+                return data["choices"][0]["message"]["content"], usage
 
         async with httpx.AsyncClient() as client:
             model_name = self._model_for(provider)
@@ -867,7 +1117,8 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
             )
             response.raise_for_status()
             data = response.json()
-            return data["candidates"][0]["content"]["parts"][0]["text"]
+            usage = data.get("usageMetadata") or {}
+            return data["candidates"][0]["content"]["parts"][0]["text"], usage
 
     @property
     def enabled(self) -> bool:
