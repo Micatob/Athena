@@ -108,6 +108,29 @@ class ColoredFormatter(logging.Formatter):
         return super().format(record)
 
 
+class SafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
+    """RotatingFileHandler that never crashes the app when rollover fails.
+
+    On Windows, :func:`os.rename`/:func:`os.remove` raise
+    ``PermissionError`` ([WinError 32]) if the log file — or a rotated
+    backup — is held open by another process (a concurrent athena instance,
+    an editor, an anti-virus scan, …).  Rather than emitting ``--- Logging
+    error ---`` for every single record, silently skip the rollover and
+    keep appending to the current file until it can be rotated.
+    """
+
+    def doRollover(self) -> None:
+        try:
+            super().doRollover()
+        except OSError:
+            # File locked by another process: skip rotation, keep writing.
+            if self.stream is None:
+                try:
+                    self.stream = self._open()
+                except OSError:
+                    pass
+
+
 class _JSONLineFormatter(logging.Formatter):
     """Emit each log record as a single-line JSON object (JSON-L format)."""
 
@@ -149,7 +172,7 @@ def setup_logging(log_file: str = 'aethelred.log', stealth_mode: bool = True) ->
     probe_filter = SilentProbeFilter()
 
     # -- Plain-text rotating file handler (always DEBUG level) ---------------
-    file_handler = logging.handlers.RotatingFileHandler(
+    file_handler = SafeRotatingFileHandler(
         log_file,
         maxBytes=10 * 1024 * 1024,  # 10 MB per file
         backupCount=5,
@@ -165,7 +188,7 @@ def setup_logging(log_file: str = 'aethelred.log', stealth_mode: bool = True) ->
 
     # -- Structured JSON-L handler (always DEBUG level) ---------------------
     jsonl_path = log_file.replace('.log', '_structured.jsonl')
-    jsonl_handler = logging.handlers.RotatingFileHandler(
+    jsonl_handler = SafeRotatingFileHandler(
         jsonl_path,
         maxBytes=20 * 1024 * 1024,  # 20 MB per file
         backupCount=10,
