@@ -1,11 +1,13 @@
 import json
 import csv
+import os
+import re
 import urllib.request
 import urllib.error
 import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 import logging
 
 from modules.cve_mapper import nvd_fetch_sync
@@ -380,6 +382,590 @@ ATTACK_KB_MAP = [
     ('Firebase', 'Firebase'),
 ]
 
+# ---------------------------------------------------------------------------
+# Consolidated remediation knowledge base
+# ---------------------------------------------------------------------------
+# One concrete, copy-pasteable fix per weakness class.  A finding type is
+# matched against ``match_key`` (substring, case-insensitive) in list order,
+# so the most specific class wins: ``NoSQL Injection`` is checked before
+# ``SQL Injection``, ``Server-Side Template Injection`` before the generic
+# ``Template Injection``.
+#
+# Rules this table exists to enforce:
+#   * every detected finding resolves to a REAL fix - the old
+#     "investigate against vendor guidance, apply the fix" placeholder is
+#     gone; it told a pentester nothing they could act on;
+#   * severity is taken from the finding itself (see
+#     ``generate_recommendations``), never guessed from the fix template;
+#   * findings that share a class collapse into ONE consolidated entry
+#     (``Directory Listing`` / ``Directory Listing Enabled`` used to render
+#     twice with two different severities).
+FIX_KB: List[Tuple[str, str, str]] = [
+    # (match_key, issue label shown in the report, concrete fix)
+    # --- injection classes -------------------------------------------------
+    ('Server-Side Template Injection', 'Server-Side Template Injection',
+     'Never render user input as a template. Pass user data as template '
+     'variables into a fixed template string, and sandbox the engine '
+     '(Jinja2 SandboxedEnvironment / Twig sandbox policy, no attribute and '
+     'import access). Upgrade the template library, then re-test the exact '
+     'URL with {{7*7}} and a harmless canary to confirm it echoes literally '
+     'instead of evaluating.'),
+    ('Template Injection', 'Template Injection',
+     'Do not compile user input into templates. Bind user data as variables '
+     'only, disable dynamic template construction and engine reflection '
+     '(SSTI primitives such as attr/underscore access), upgrade the engine, '
+     'and re-test with {{7*7}} to confirm the expression is no longer '
+     'evaluated.'),
+    ('XPath Injection', 'XPath Injection',
+     'Use parameterised/compiled XPath queries with variable binding instead '
+     'of string concatenation, allowlist the expected input shape (no quotes, '
+     'no operators), and escape values before they enter the query. Apply '
+     'the same fix at every data-access layer, then re-run the boolean '
+     'bypass payload to confirm both branches return the same result.'),
+    ('LDAP Injection', 'LDAP Injection',
+     'Escape all user input for LDAP filter syntax (RFC 4515 escaping, or a '
+     'parameterised LDAP API such as JNDI compound filters) and allowlist '
+     'attribute names - never interpolate them. Reject unbalanced filters '
+     'such as *)(uid=*))(|(uid=* before the bind, then re-test the OR and '
+     'filter payloads to confirm the escape holds.'),
+    ('NoSQL Injection', 'NoSQL Injection',
+     'Never build queries from parsed JSON bodies or operator objects: use '
+     'the driver query API with typed, allowlisted keys and reject $-style '
+     'operators coming from user input. Type-check every field (force '
+     'strings/booleans server-side), then re-run the payload to confirm the '
+     'operator is inert.'),
+    ('SQL Injection', 'SQL Injection',
+     'Replace string-built queries with parameterised statements / prepared '
+     'queries everywhere (ORM raw-query calls included), give the app a '
+     'least-privilege DB account (no DDL/file privileges), and turn off '
+     'detailed DB error output. WAF rules are a stopgap, not the fix. '
+     'Confirm with sqlmap on the same URL reporting no injectable '
+     'parameters.'),
+    ('Command Injection', 'Command Injection',
+     'Stop passing user input to a shell: call the executable directly with '
+     'an argument array (subprocess with shell=False, ProcessBuilder argv), '
+     'allowlist permitted argument values, and reject separators (; | & ` '
+     '$( ). Where a shell is unavoidable, escape every argument for that '
+     'shell. Re-test the original payload for a non-executing response.'),
+    ('Argument Injection', 'Argument Injection',
+     'Validate user input as data, not as arguments: allowlist exact values '
+     'and reject anything that starts with a dash (-) or could be read as a '
+     'flag. Use an argument array instead of a shell string, and pin the '
+     'option set on the invoked tool, then re-test.'),
+    ('CRLF Injection', 'CRLF Injection',
+     'Strip or reject CR/LF and other control characters from every value '
+     'that reaches a header or response, and build redirects from '
+     'server-side config rather than request data. Verify with a '
+     '%0d%0aSet-Cookie probe that no extra header is emitted.'),
+    ('HTTP Request Smuggling', 'HTTP Request Smuggling',
+     'Run HTTP/2 end-to-end or make the front-end and back-end parse '
+     'framing identically: disable request splitting features, never allow '
+     'both Content-Length and Transfer-Encoding to be honoured, and normalise '
+     'ambiguous CL/TE requests at the proxy. Re-test with the classic '
+     'CL.TE/TE.CL probes for a desynchronised response.'),
+    ('Host Header Injection', 'Host Header Injection',
+     'Never trust the Host header for URL generation: configure an explicit '
+     'server_name/allowed-host allowlist and reject unknown hosts (400), '
+     'build password-reset and canonical links from a fixed base URL in '
+     'config, and normalise the header at the proxy. Re-send the forged '
+     'Host to confirm it is rejected.'),
+    ('Header Injection', 'Header Injection',
+     'Reject CR/LF and control characters in any value written to an HTTP '
+     'header (Location, Set-Cookie, custom), and never reflect request '
+     'values into headers without validation. Re-test with %0d%0a payloads.'),
+    ('DOM-Based', 'DOM-Based Cross-Site Scripting',
+     'Treat the DOM as an output sink: never assign user-controlled values '
+     '(location.hash/search, postMessage) to innerHTML/eval/document.write. '
+     'Use textContent and set safe URLs, add a CSP, and re-test the same '
+     'payload in the browser.'),
+    ('Cross-Site Scripting', 'Cross-Site Scripting',
+     'Encode output for its context (HTML, attribute, JS, URL) using the '
+     'framework encoder, keep autoescaping on for templates, and never use '
+     'innerHTML/eval/document.write on user data. Ship a Content-Security-'
+     'Policy (no unsafe-inline) as defence in depth, then re-run the payload '
+     'to confirm it renders inert.'),
+    ('DOM XSS', 'DOM-Based Cross-Site Scripting',
+     'Treat the DOM as an output sink: never assign user-controlled values '
+     '(location.hash/search, postMessage) to innerHTML/eval/document.write. '
+     'Use textContent and set safe URLs, add a CSP, and re-test the same '
+     'payload in the browser.'),
+    ('XSS', 'Cross-Site Scripting',
+     'Context-aware output encoding on every reflection plus a strict '
+     'Content-Security-Policy (no unsafe-inline), keep template autoescaping '
+     'enabled and sanitize any rich HTML with an allowlist sanitizer. '
+     'Re-run dalfox/the original payload to confirm zero execution.'),
+    ('CSRF', 'CSRF',
+     'Require a per-session anti-CSRF token on every state-changing request '
+     '(and validate it server-side), set session cookies to SameSite=Lax or '
+     'Strict plus Secure/HttpOnly, and verify Origin/Sec-Fetch-Site for '
+     'cross-site POSTs. Add re-authentication on sensitive actions, then '
+     'replay the cross-site request to confirm it is rejected.'),
+    ('Server-Side Request Forgery', 'SSRF',
+     'Allowlist outbound destinations (host + resolved IP), and hard-block '
+     'loopback, RFC1918, link-local 169.254.169.254 and IPv6 metadata '
+     'ranges - re-validating after DNS resolution and refusing redirects. '
+     'Use a network egress proxy for anything that must fetch URLs, then '
+     're-test the metadata and internal-IP payloads.'),
+    ('SSRF', 'SSRF',
+     'Allowlist outbound destinations (host + resolved IP) and deny '
+     'loopback, private ranges and the cloud metadata address 169.254.169.254 '
+     'post-DNS-resolution; do not follow redirects to unlisted hosts. '
+     'Re-test the original URL parameter to confirm the fetch is refused.'),
+    ('XML External Entity', 'XXE',
+     'Disable DTDs and external entity resolution in every XML parser '
+     '(XMLParser(disable_entities=True), set feature '
+     'http://apache.org/xml/features/disabling-doctype-decl, lxml '
+     'resolve_entities=False), and use JSON instead where XML is not '
+     'required. Re-send the DOCTYPE payload to confirm no entity is '
+     'expanded.'),
+    ('XXE', 'XXE',
+     'Turn off DTD processing / external entities on every XML parse path '
+     '(including SOAP, SVG, DOCX and import jobs) and prefer JSON. Re-test '
+     'with a file-exfil entity to confirm nothing is resolved.'),
+    ('Insecure Deserialization', 'Insecure Deserialization',
+     'Stop deserialising untrusted data: use JSON/XML with a schema, or '
+     'sign/encrypt serialized blobs (HMAC over the payload) and verify '
+     'before parse. Remove gadget-reachable classes/allowlist types, upgrade '
+     'the library, then re-test the payload to confirm rejection.'),
+    ('Deserialization', 'Insecure Deserialization',
+     'Do not deserialize attacker-controlled data; prefer a schema-validated '
+     'format, or authenticate blobs with an HMAC/signature before parsing and '
+     'restrict allowed classes. Re-test with the original gadget payload.'),
+    ('Prototype Pollution', 'Prototype Pollution',
+     'Reject dangerous keys (__proto__, constructor, prototype) in merges '
+     'and deep-assign helpers, build objects with Object.create(null), freeze '
+     'Object.prototype where practical, and upgrade affected libraries. '
+     'Re-test the payload to confirm no property lands on the prototype.'),
+    ('Race Condition', 'Race Condition',
+     'Make the sensitive operation atomic: perform the check and the state '
+     'change in one DB transaction with SELECT ... FOR UPDATE / a unique '
+     'constraint, or use idempotency keys and distributed locks. Re-run the '
+     'parallel burst to confirm only one request succeeds.'),
+    # --- access / transport ------------------------------------------------
+    ('Path Traversal', 'Path Traversal',
+     'Resolve the requested path with realpath and require it to stay inside '
+     'the intended root (os.path.commonpath check), allowlist exact file '
+     'names instead of taking a path, and reject .., null bytes and absolute '
+     'paths. Disable remote includes, then re-test the traversal payload.'),
+    ('Local File Inclusion', 'Local File Inclusion',
+     'Allowlist file names (never accept a path), canonicalise and confirm '
+     'the resolved path stays under the app root, and disable '
+     'allow_url_include / dynamic includes. Re-run the ../../etc/passwd and '
+     'php://filter probes to confirm rejection.'),
+    ('Remote File Inclusion', 'Remote File Inclusion',
+     'Disable remote includes (allow_url_include=Off, no URL-taking '
+     'include), allowlist the permitted files server-side, and validate the '
+     'canonical path stays in the app root. Re-test with a remote URL '
+     'payload.'),
+    ('File Inclusion', 'File Inclusion',
+     'Use an allowlist of permitted files instead of user-supplied paths, '
+     'canonicalise and confine the result to the app root, and turn off '
+     'remote URL inclusion. Re-test the original payload to confirm it no '
+     'longer resolves.'),
+    ('LFI', 'Local File Inclusion',
+     'Allowlist file names (never accept a path), canonicalise and confirm '
+     'the resolved path stays under the app root, and disable '
+     'allow_url_include / dynamic includes. Re-run the ../../etc/passwd and '
+     'php://filter probes to confirm rejection.'),
+    ('RFI', 'Remote File Inclusion',
+     'Disable remote includes (allow_url_include=Off, no URL-taking '
+     'include), allowlist the permitted files server-side, and validate the '
+     'canonical path stays in the app root. Re-test with a remote URL '
+     'payload.'),
+    ('File Upload', 'Insecure File Upload',
+     'Validate uploads server-side: allowlist extensions and MIME types, '
+     'check content (magic bytes), rename files to random names, store them '
+     'outside the web root and serve them through a handler, keep executable '
+     'permissions off, and scan for malware. Re-upload the original file to '
+     'confirm it is rejected or served non-executable.'),
+    ('Open Redirect', 'Open Redirect',
+     'Allowlist redirect targets (same-origin paths or a fixed set of '
+     'domains) and never redirect to a raw user-supplied URL; reject '
+     'protocol-relative (//evil) and @-trick values. Re-test the redirect '
+     'parameter to confirm only allowlisted targets are honoured.'),
+    ('IDOR', 'IDOR',
+     'Enforce server-side authorisation on every object access: check that '
+     'the requester owns/may read the requested ID before returning data - '
+     'never rely on IDs being unguessable. Return 403/404 for unauthorised '
+     'access and re-run the ID-swap request to confirm it is denied.'),
+    ('Insecure Direct Object', 'IDOR',
+     'Authorise every object reference server-side against the session, and '
+     'replace sequential IDs with non-guessable ones as defence in depth. '
+     'Re-test the ID swap to confirm denial.'),
+    ('Broken Function Level Authorization', 'Broken Function Level Authorization',
+     'Deny by default: require authentication and an explicit role/permission '
+     'check on every route, including ones the UI never links to. Hide '
+     'unauthorised functions, re-check on HTTP-method changes, and re-run the '
+     'elevated call with a low-privilege session to confirm 403.'),
+    ('Mass Assignment', 'Mass Assignment',
+     'Bind only the intended fields (explicit allowlist / DTOs / serializer '
+     'fields) and never mass-assign the request body onto the model. Block '
+     'privilege fields (role, is_admin, balance) and re-submit them to '
+     'confirm they are ignored.'),
+    # Before 'Authentication': "Firebase Authentication - Fingerprint" and
+    # "Google Firebase DB URL Finder" both contain "authentication"/need the
+    # Firebase rules fix, not the generic login-policy fix (live report
+    # 2026-10-22 showed the MFA text pasted under a Firebase finding).
+    ('Firebase', 'Firebase Exposure',
+     'Lock the Firebase project down: set Firestore/Realtime Database/'
+     'Storage rules to deny-by-default (authenticated reads, no public '
+     'writes), restrict API keys by referrer/app, and purge sample or '
+     'publicly-readable collections of real data. Re-request the database '
+     'REST endpoint (https://<project>.firebaseio.com/.json) without '
+     'credentials to confirm reads and writes are refused.'),
+    ('Authentication', 'Authentication',
+     'Enforce MFA, a minimum-entropy password policy with breach-password '
+     'screening, and rate-limiting/account lockout with generic login errors. '
+     'Rotate any credentials exposed during testing and audit session '
+     'lifetime (short expiry, invalidation on password change). Re-test the '
+     'login flow to confirm MFA is required, a breached password is refused '
+     'and lockout triggers after repeated failures.'),
+    ('Weak Password', 'Weak Password',
+     'Ban weak/breached passwords (HaveIBeenPwned k-anonymity or an '
+     'equivalent list), enforce length over composition, add MFA, and '
+     'rate-limit attempts with lockout. Force a reset for every credential '
+     'found during the test, then re-test login with the old weak password '
+     'to confirm it is refused.'),
+    ('Default Credentials', 'Default Credentials',
+     'Change every vendor default account before deployment or disable the '
+     'account, enforce MFA, and block logins with known default pairs. '
+     'Rotate the credentials found in this test and scan for other services '
+     'still on defaults, then re-test login with the default pair to confirm '
+     'it no longer works.'),
+    ('Brute Force', 'Brute Force',
+     'Rate-limit per account and per source IP with exponential backoff and '
+     'lockout/verification after repeated failures, add MFA, and return '
+     'identical errors for unknown user vs wrong password. Monitor the auth '
+     'logs for replay attempts.'),
+    ('Session Fixation', 'Session Fixation',
+     'Issue a new session ID on login and privilege change, expire the '
+     'pre-auth session, and set cookies with Secure, HttpOnly and SameSite. '
+     'Add absolute/idle timeouts and server-side invalidation on logout. '
+     'Log in with a pre-auth cookie captured beforehand to confirm a new ID '
+     'is issued and the old one is rejected.'),
+    ('Session Management', 'Session Management',
+     'Set session cookies Secure + HttpOnly + SameSite=Lax/Strict, regenerate '
+     'the ID on login, enforce short idle and absolute timeouts with '
+     'server-side invalidation on logout, and never expose session IDs in '
+     'URLs. Log in again and re-test to confirm the ID rotates, the cookie '
+     'flags are set, and an old ID is rejected after logout.'),
+    ('JWT', 'JWT',
+     'Sign with a strong algorithm (RS256/EdDSA or HS256 with a 256-bit '
+     'secret), reject alg=none and never accept the public key as an HMAC '
+     'secret, keep expiry short with server-side revocation for logout, and '
+     'store the token outside JS-readable storage where possible. Rotate any '
+     'secret cracked during testing, then replay the old token and an '
+     'alg=none token to confirm both are rejected.'),
+    ('Cookie', 'Cookie',
+     'Set Secure, HttpOnly and SameSite=Lax (Strict for auth cookies) on '
+     'every session cookie, scope Path/Domain narrowly, and avoid persisting '
+     'sensitive data client-side. Re-check the Set-Cookie header after the '
+     'change.'),
+    ('CORS', 'CORS',
+     'Return Access-Control-Allow-Origin only for an explicit allowlist of '
+     'trusted origins, never reflect arbitrary origins (especially with '
+     'Allow-Credentials: true), and do not expose sensitive headers. Re-send '
+     'an Origin: https://evil.com request to confirm it is not allowed.'),
+    ('GraphQL', 'GraphQL Introspection',
+     'Disable introspection in production, require authentication and '
+     'per-field authorisation on every query/mutation, and add depth/complexity '
+     'limits. Re-run the introspection query to confirm it is refused.'),
+    ('Open API Endpoint', 'Open API Endpoint',
+     'Require authentication and authorisation on every API route (deny by '
+     'default), return minimal data, and rate-limit unauthenticated calls. '
+     'Re-request the endpoint without a token to confirm 401/403.'),
+    # --- exposure / misconfiguration --------------------------------------
+    ('Directory Listing', 'Directory Listing',
+     'Turn off directory indexes (Apache: Options -Indexes; nginx: autoindex '
+     'off; IIS: directory browsing off), then remove the backup/archive and '
+     'source files the listing exposed from the web root. Re-request the '
+     'directory to confirm it returns 403/404 or an index page.'),
+    ('Missing Security Header', 'Missing Security Headers',
+     'Send X-Frame-Options: DENY (plus CSP frame-ancestors), '
+     'X-Content-Type-Options: nosniff, a Content-Security-Policy, '
+     'Strict-Transport-Security (max-age >= 31536000; includeSubDomains) and '
+     'Referrer-Policy on every response. Re-scan the headers to confirm all '
+     'six are present.'),
+    ('Weak Security Header', 'Missing Security Headers',
+     'Tighten the header values: HSTS with a long max-age (and '
+     'preload/includeSubDomains), a CSP without unsafe-inline, X-Frame-Options '
+     'DENY rather than SAMEORIGIN, and drop server/version tokens. Re-scan '
+     'to confirm.'),
+    ('Security Header', 'Missing Security Headers',
+     'Add the standard response headers on every route: X-Frame-Options (or '
+     'frame-ancestors), X-Content-Type-Options: nosniff, CSP, HSTS and '
+     'Referrer-Policy. Re-scan the affected URL to confirm they are sent.'),
+    ('Sensitive Comment', 'Sensitive Comment',
+     'Strip developer comments, TODO/internal notes, commented-out code and '
+     'file paths from production HTML/JS, and add a build step that minifies '
+     'and reviews output. Re-fetch the page and grep for the comment to '
+     'confirm it is gone.'),
+    ('phpinfo', 'phpinfo Exposure',
+     'Delete the phpinfo()/info.php script from the web root (or block '
+     'phpinfo.php at the web server/WAF) - it discloses versions, paths and '
+     'environment variables, often including secrets. Rotate any credentials '
+     'it exposed, then re-request the URL to confirm 404/403.'),
+    ('Exposed .git', 'Exposed .git Directory',
+     'Block .git (and dotfiles generally) at the web server - deny all '
+     'hidden directories - and purge deployed repositories from the web root. '
+     'Treat everything in the history as leaked: rotate credentials found in '
+     'git log and re-request /.git/HEAD to confirm denial.'),
+    ('Exposed Sensitive File', 'Exposed Sensitive File',
+     'Remove .env, configs, dumps and backups from the web root and deny '
+     'sensitive extensions (.env, .bak, .sql, .zip, .old, ~) at the server. '
+     'Rotate every credential in the exposed file, then re-request it to '
+     'confirm 403/404.'),
+    ('Backup', 'Exposed Backup File',
+     'Move backups out of the web root (or deny backup extensions at the '
+     'server), and rotate any credentials stored in them. Re-request the '
+     'backup URL to confirm it is no longer served.'),
+    ('Sensitive Information', 'Sensitive Information Disclosure',
+     'Remove internal detail from responses: disable stack traces and '
+     'verbose errors in production, drop commented-out code and internal '
+     'paths/emails, and serve generic error pages. Re-fetch and grep the '
+     'response to confirm the disclosure is gone.'),
+    ('Information Disclosure', 'Sensitive Information Disclosure',
+     'Turn off verbose errors/debug output in production, return generic '
+     'error pages, and remove internal paths/identifiers from responses. '
+     'Re-check the affected URL to confirm nothing sensitive remains.'),
+    ('Server Version Disclosure', 'Server Version Disclosure',
+     'Hide version banners: Apache ServerTokens Prod / ServerSignature Off, '
+     'nginx server_tokens off, remove X-Powered-By, and strip identifying '
+     'error-page footers. Re-scan the headers to confirm no version is '
+     'leaked.'),
+    ('Version Disclosure', 'Server Version Disclosure',
+     'Suppress version strings in headers, error pages and generator tags '
+     '(ServerTokens Prod / server_tokens off / X-Powered-By removed). Re-scan '
+     'the same endpoints and error pages to confirm no version is disclosed.'),
+    ('HTTP Method', 'Dangerous HTTP Method',
+     'Disable unused verbs at the server (Apache LimitExcept / nginx limit_except, '
+     'IIS remove handlers) and reject PUT/DELETE/TRACE/CONNECT with 405 where '
+     'they are not required; block TRACE to stop XST. Re-run the OPTIONS '
+     'probe to confirm only expected methods are advertised.'),
+    ('Subdomain Takeover', 'Subdomain Takeover',
+     'Delete the dangling DNS record pointing at the unclaimed service (or '
+     'reclaim and configure the resource). Re-resolve the subdomain to '
+     'confirm it no longer CNAMEs to an unclaimed provider.'),
+    ('Business Logic', 'Business Logic Flaw',
+     'Re-validate the rule server-side on every request (price, quantity, '
+     'state transitions, step order) instead of trusting client-side flow, '
+     'and add idempotency/transaction checks for money-moving operations. '
+     'Replay the crafted request to confirm it is rejected.'),
+    ('Security Misconfiguration', 'Security Misconfiguration',
+     'Harden the running configuration to a known baseline: remove default '
+     'accounts and sample apps, disable debug/development modes, drop unused '
+     'modules and ports, keep error pages generic, and manage config as '
+     'version-controlled code. Re-scan to confirm the exposure is closed.'),
+    ('Rate Limit', 'Missing Rate Limiting',
+     'Add per-account and per-IP rate limiting with backoff on login, '
+     'password reset, OTP and expensive endpoints, and alert on bursts. '
+     'Re-run the flood to confirm requests are throttled with 429.'),
+    ('Clickjacking', 'Clickjacking',
+     'Send X-Frame-Options: DENY (or CSP frame-ancestors \'none\') on every '
+     'page, and keep CSP present as defence in depth. Re-load the page in an '
+     'attacker iframe to confirm it does not render.'),
+    # --- CDN / TLS / vhost surface: recon-class findings that still carry
+    # --- a real fix (2026-10-23: these all fell through to GENERIC_FIX and
+    # --- got "constrain this input at the trust boundary" - nonsense for a
+    # --- Varnish purge, an MX record or a TLS version probe).
+    ('Varnish', 'Unauthenticated Cache Purge',
+     'Require authentication for cache purge/ban at the edge: allow PURGE '
+     'and BAN only from a trusted admin ACL (Varnish: if (client.ip !~ '
+     'purge_acl) { return (synth(405)); }; nginx: allow/deny or '
+     'limit_except) and never expose the purge listener publicly. '
+     'Re-send an unauthenticated PURGE request to confirm it returns '
+     '403/405.'),
+    ('Fastly', 'CDN Debug Header Exposure',
+     'Turn the debug response off at the edge (Fastly: disable '
+     'Fastly-Debug / Debug headers in the service configuration or VCL) so '
+     'cache paths, TTLs, digests and surrogate keys never reach clients. '
+     'Re-send a request with the Fastly-Debug header to confirm the debug '
+     'header is no longer returned.'),
+    ('TLS Version', 'Weak TLS Version Support',
+     'Retire anything below TLS 1.2 on every listener: set the minimum '
+     'protocol (nginx: ssl_protocols TLSv1.2 TLSv1.3; Apache: SSLProtocol '
+     '-all +TLSv1.2 +TLSv1.3) and drop export/legacy cipher suites. '
+     'Re-run the TLS version probe (sslscan / testssl.sh / nuclei '
+     'tls-version) to confirm only TLS 1.2 and 1.3 negotiate.'),
+    ('robots.txt', 'robots.txt Information Disclosure',
+     'Review robots.txt line by line: Disallow entries advertise the '
+     'sensitive paths they hide - remove those entries and deny the real '
+     'paths at the server (auth or 403) instead of asking crawlers to skip '
+     'them. Re-fetch /robots.txt and request each listed path to confirm '
+     'the sensitive paths are refused and no longer advertised.'),
+    ('options method', 'Allowed HTTP Methods',
+     'Disable the verbs the application does not need at the server or '
+     'proxy (Apache LimitExcept / nginx limit_except / IIS requestFiltering) '
+     'and reject PUT/DELETE/TRACE/CONNECT with 405 where they are not '
+     'required; block TRACE outright to prevent cross-site tracing. Re-run '
+     'the OPTIONS probe against the affected URL to confirm only the '
+     'methods the application actually uses are advertised.'),
+    ('RDAP', 'WHOIS/RDAP Registrant Exposure',
+     'Enable registrar privacy/redaction on the domain so RDAP and whois '
+     'stop publishing the registrant name, address, email and phone; where '
+     'the registry forbids redaction, publish only an abuse contact. '
+     'Re-query the RDAP endpoint to confirm the registrant details are '
+     'redacted.'),
+    ('vhost', 'Wildcard Vhost / Catch-All',
+     'Stop the wildcard vhost answering every Host header with the real '
+     'site: make the default vhost return 404 for unknown Host headers so '
+     'random hostnames cannot masquerade as hidden services or serve a '
+     'soft-404 page for every missing path. Re-probe a random Host header '
+     '(and each reported vhost) to confirm unknown hosts answer 404 and '
+     'only real vhosts respond distinctly.'),
+]
+
+#: Fix used only for a finding class Athena has never seen before.  Still
+#: actionable - it is never a "consult vendor guidance" placeholder.
+GENERIC_FIX = (
+    'Constrain this input at the trust boundary: allowlist accepted values '
+    'and types, encode/escape output for its context, deny by default on '
+    'failure, and authorise the action server-side on every request. Then '
+    'replay the exact payload from the finding against the affected URL to '
+    'confirm it is rejected.'
+)
+
+#: Finding types that are pure recorded observations (DNS records,
+#: certificate fields, technology fingerprints).  They are not
+#: vulnerabilities, so they get an honest "nothing to patch - record it and
+#: re-look" advisory instead of the input-hardening fallback, which read as
+#: nonsense under an MX record or a Wappalyzer row (live report 2026-10-23).
+OBSERVATION_TYPE_KEYS = (
+    'record detection', 'mx record', 'ns record', 'spf record',
+    'txt record', 'ssl certificate issuer', 'certificate issuer',
+    'ssl issuer', 'ssl dns names', 'wappalyzer', 'tech detect',
+    'technology detection',
+)
+
+#: What a trainee should actually do with an observation-class finding.
+OBSERVATION_FIX = (
+    'This is a recorded observation (DNS, certificate or fingerprint '
+    'data), not a vulnerability - there is nothing to patch on the target. '
+    'Add it to the asset inventory and treat any future change to it as an '
+    'event to review (unexpected NS/MX or certificate changes can signal '
+    'hijacking or shadowing). Re-run the same lookup (dig / openssl '
+    's_client / the matching probe) to confirm the recorded value still '
+    'matches what you intend to publish.'
+)
+
+
+def resolve_fix(vuln_type: Any) -> Tuple[str, str]:
+    """Map a detected finding type to ``(issue label, concrete fix)``.
+
+    Matching is a case-insensitive substring test against FIX_KB in table
+    order, so the most specific class wins (``NoSQL Injection`` before
+    ``SQL Injection``).  Findings that are pure recorded observations fall
+    through to :data:`OBSERVATION_FIX` ("nothing to patch - re-look to
+    confirm"), and only a truly unknown class keeps its own name with
+    :data:`GENERIC_FIX` - never a placeholder sentence.
+    """
+    vt = str(vuln_type or '').strip()
+    if not vt:
+        return '', GENERIC_FIX
+    lowered = vt.lower()
+    for match_key, issue, fix in FIX_KB:
+        if match_key.lower() in lowered:
+            return issue, fix
+    for obs_key in OBSERVATION_TYPE_KEYS:
+        if obs_key in lowered:
+            return vt, OBSERVATION_FIX
+    return vt, GENERIC_FIX
+
+
+#: Sentence boundary used to turn a FIX_KB paragraph into numbered steps.
+#: The lookbehinds keep abbreviations ("e.g.", "i.e.", "etc.") from splitting,
+#: and the next character must be an opening quote or an uppercase letter so
+#: IPs ("169.254.169.254"), versions and clauses ("Req 8.2") never split.
+_SENTENCE_SPLIT = re.compile(
+    r'(?<!e\.g)(?<!i\.e)(?<!etc)(?<!vs)(?<!cf)\.\s+(?=[A-Z"\'])')
+
+#: Verbs that mark the verification sentence of a FIX_KB entry - the probe
+#: that proves the weakness is actually closed.
+VERIFY_STEP_RE = re.compile(
+    r'(?i)\b(re-test|retest|re-run|rerun|re-scan|rescan|re-check|replay|'
+    r'confirm|verify|re-request|re-fetch|re-send|re-resolve|re-evaluat\w*|'
+    r'prove|re-load|reload|re-open|re-opened|re-submit|re-login|re-login)\b')
+
+
+def is_verify_step(step: Any) -> bool:
+    """True when a fix step is the "prove it is closed" re-test step."""
+    return bool(step) and bool(VERIFY_STEP_RE.search(str(step)))
+
+
+def fix_steps(fix: Any) -> List[str]:
+    """Split a fix paragraph into short, numbered, training-friendly steps.
+
+    FIX_KB entries are written as "change this -> harden that -> re-test to
+    prove it": this splits them so a trainee can follow them one at a time.
+    A fragment too short to stand alone (an abbreviation tail, an unsplit
+    clause) is folded back into the previous step instead of becoming a
+    stub - unless it is the verification step, which always stays visible.
+    Every step ends with a full stop.
+    """
+    text = str(fix or '').strip()
+    if not text:
+        return []
+    parts = [p.strip() for p in _SENTENCE_SPLIT.split(text) if p and p.strip()]
+    steps: List[str] = []
+    for part in parts:
+        # fold a stub (shorter than 24 chars) into the step before it,
+        # but never hide the re-test that proves the fix worked
+        if steps and len(part) < 24 and not is_verify_step(part):
+            steps[-1] = f"{steps[-1].rstrip()} {part}"
+            continue
+        steps.append(part)
+    out: List[str] = []
+    for step in steps:
+        step = step.strip()
+        if not step:
+            continue
+        if not step.endswith(('.', '!', '?')):
+            step += '.'
+        out.append(step)
+    return out
+
+
+#: Absolute paths that name a user home directory, in either slash style.
+_HOME_PATH_RE = re.compile(
+    r'(?i)([a-z]:[\\/](?:users|home)[\\/][^\\/\s"\'<>]+'
+    r'|/(?:home|Users)/[^/\s"\'<>]+)')
+
+
+def mask_paths(text: Any) -> str:
+    """Collapse the operator's home directory to ``~`` in report output.
+
+    Engines are reported by path (``.../sqlmap.py``), which is genuinely
+    useful when reproducing a run - but a client-facing report must not
+    leak the username of whoever ran the scan.  Only the user segment is
+    replaced, the rest of the path stays intact so the tool is still
+    identifiable.
+    """
+    s = str(text) if text is not None else ''
+    if not s:
+        return s
+    try:
+        home = os.path.expanduser('~')
+    except (OSError, RuntimeError):
+        home = ''
+    if home and home in s:
+        s = s.replace(home, '~')
+    return _HOME_PATH_RE.sub('~', s)
+
+
+def mask_paths_deep(value: Any, depth: int = 0) -> Any:
+    """``mask_paths`` over every string in a nested dict/list/tuple report."""
+    if depth > 14:
+        return value
+    if isinstance(value, str):
+        return mask_paths(value)
+    if isinstance(value, dict):
+        return {k: mask_paths_deep(v, depth + 1) for k, v in value.items()}
+    if isinstance(value, list):
+        return [mask_paths_deep(v, depth + 1) for v in value]
+    if isinstance(value, tuple):
+        return tuple(mask_paths_deep(v, depth + 1) for v in value)
+    return value
+
 
 #: Athena severity -> SARIF level.  SARIF has no CRITICAL, so critical and
 #: high both surface as errors (VS Code red), medium as warnings, the rest
@@ -683,7 +1269,8 @@ class ReportGenerator:
             }
         }
 
-        return report
+        # Reports travel outside the org: never leak the operator's home dir.
+        return mask_paths_deep(report)
 
     def _summarize_bruteforce(self, bruteforce: Any) -> Dict[str, Any]:
         """Consolidate credential-attack results (web forms + services)."""
@@ -887,98 +1474,86 @@ class ReportGenerator:
         }
 
     def generate_recommendations(self, vulnerabilities: List[Dict]) -> List[Dict]:
-        """Generate security recommendations based on findings."""
-        recommendations = []
-        
-        issue_map = {
-            'SQL Injection': ('CRITICAL', 'Use parameterized queries or prepared statements. Disable detailed database error messages.'),
-            'XSS': ('HIGH', 'Implement proper output encoding and Content Security Policy (CSP).'),
-            'Cross-Site Scripting': ('HIGH',
-                                     'Implement proper output encoding and '
-                                     'Content Security Policy (CSP). Encode '
-                                     'user-controlled output in HTML, '
-                                     'attribute, and JavaScript contexts.'),
-            'Command Injection': ('CRITICAL', 'Avoid passing user input to system shells. Use allowlists for command arguments.'),
-            'File Inclusion': ('CRITICAL', 'Validate file paths against an allowlist and use filesystem root restrictions.'),
-            'Authentication': ('CRITICAL', 'Implement MFA and strong password policies. Review session management.'),
-            'SSRF': ('CRITICAL', 'Whitelist allowed egress domains and sanitize URL inputs.'),
-            'XXE': ('CRITICAL', 'Disable external entity and DTD processing in XML parsers.'),
-            'Directory Listing': ('MEDIUM',
-                                  'Disable directory indexes on the web '
-                                  'server (e.g. "Options -Indexes"). Remove '
-                                  'or protect backup/archive files exposed '
-                                  'through listings.'),
-            'Missing Security Headers': ('MEDIUM',
-                                         'Send X-Frame-Options (or '
-                                         'frame-ancestors), '
-                                         'X-Content-Type-Options: nosniff, a '
-                                         'Content-Security-Policy, '
-                                         'Strict-Transport-Security, and '
-                                         'Referrer-Policy on every response.'),
-            'Sensitive Comment': ('LOW',
-                                  'Strip development comments, internal '
-                                  'paths, and debug notes from production '
-                                  'HTML/JS before deploying.'),
-            'Open Redirect': ('MEDIUM',
-                              'Validate redirect targets against an allowlist '
-                              'of same-origin paths; never redirect to raw '
-                              'user-supplied URLs.'),
-            'HTTP Method': ('MEDIUM',
-                            'Disable unneeded methods (PUT, DELETE, TRACE, '
-                            'OPTIONS where unused) at the server or WAF '
-                            'layer.'),
-            'CORS': ('MEDIUM',
-                     'Restrict Access-Control-Allow-Origin to trusted '
-                     'origins; never reflect arbitrary origins with '
-                     'credentials allowed.'),
-            'Backup': ('HIGH',
-                       'Remove backup/archive files (.old, .bak, .zip, .sql) '
-                       'from web roots or deny access to them; they often '
-                       'contain source and credentials.'),
-            'Subdomain Takeover': ('HIGH', 'Remove dangling DNS records pointing at unclaimed external services, or reclaim the service.'),
-            'Cookie': ('LOW', 'Set Secure, HttpOnly, and SameSite=Lax (or Strict) on session cookies.'),
-        }
-        timeline_map = {'CRITICAL': 'Immediate', 'HIGH': 'Urgent',
-                        'MEDIUM': 'Scheduled', 'LOW': 'Scheduled', 'INFO': 'Scheduled'}
+        """One consolidated, concrete fix per weakness class detected.
 
-        added_types = set()
+        Design rules (each one fixes a bug seen in live reports):
+
+        * every finding resolves through :func:`resolve_fix`, so a real
+          finding always carries a real fix - the
+          "investigate this finding against vendor guidance" placeholder is
+          gone;
+        * severity and timeline come from the findings themselves (highest
+          observed wins for a class), not from a guess baked into the table;
+        * findings of the same class collapse into ONE entry.  Two rows that
+          only differ by phrasing ("Directory Listing" vs "Directory Listing
+          Enabled") used to emit two entries with two different severities;
+        * findings are never dropped: an unknown class keeps its own label
+          and still gets an actionable fix, and pure observations (DNS /
+          certificate / fingerprint rows) resolve to an honest "nothing to
+          patch - record it and re-look" advisory instead of input-hardening
+          text that made no sense for them.
+        """
+        timeline_map = {'CRITICAL': 'Immediate', 'HIGH': 'Urgent',
+                        'MEDIUM': 'Scheduled', 'LOW': 'Scheduled',
+                        'INFO': 'Scheduled'}
+        sev_rank = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'LOW': 3, 'INFO': 4}
+
+        def _sev(raw: Any) -> str:
+            s = str(raw or 'MEDIUM').strip().upper()
+            return s if s in sev_rank else 'MEDIUM'
+
+        grouped: Dict[str, Dict[str, Any]] = {}
+        first_seen: List[str] = []
         for vuln in vulnerabilities or []:
             if not isinstance(vuln, dict):
                 continue
             vtype = vuln.get('type', '')
-            matched = False
-            for key, (sev, rec) in issue_map.items():
-                if key in vtype and key not in added_types:
-                    recommendations.append({
-                        'issue': key,
-                        'severity': sev,
-                        'recommendation': rec,
-                        'timeline': timeline_map.get(sev, 'Scheduled')
-                    })
-                    added_types.add(key)
-                    matched = True
-            # Never fall back to a single generic line while real findings
-            # exist: each unmapped type gets its own actionable entry.
-            if not matched and vtype and vtype not in added_types:
-                sev = str(vuln.get('severity', 'MEDIUM')).upper()
-                recommendations.append({
-                    'issue': vtype,
-                    'severity': sev,
-                    'recommendation': ('Investigate this finding against vendor '
-                                       'guidance, apply the fix, and re-test to '
-                                       'confirm remediation.'),
-                    'timeline': timeline_map.get(sev, 'Scheduled')
-                })
-                added_types.add(vtype)
+            if not vtype:
+                continue
+            issue, fix = resolve_fix(vtype)
+            if not issue:
+                continue
+            entry = grouped.get(issue)
+            if entry is None:
+                grouped[issue] = {
+                    'issue': issue,
+                    'severity': _sev(vuln.get('severity')),
+                    'recommendation': fix,
+                    'steps': fix_steps(fix),
+                }
+                first_seen.append(issue)
+            else:
+                # worst severity across every finding of this class
+                if sev_rank[_sev(vuln.get('severity'))] < sev_rank[entry['severity']]:
+                    entry['severity'] = _sev(vuln.get('severity'))
 
-        if not recommendations:
-            recommendations.append({
+        if not grouped:
+            hardening = ('Implement regular security patching and monitoring: '
+                         'keep software and templates updated, review the '
+                         'exposed surface each release, and re-run the scan '
+                         'after every change.')
+            return [{
                 'issue': 'General Hardening',
                 'severity': 'MEDIUM',
-                'recommendation': 'Implement regular security patching and monitoring.',
-                'timeline': 'Scheduled'
+                'recommendation': hardening,
+                'steps': fix_steps(hardening),
+                'timeline': 'Scheduled',
+            }]
+
+        # Highest severity first, original order kept inside a severity band
+        ordered = sorted(first_seen,
+                         key=lambda k: (sev_rank[grouped[k]['severity']],
+                                        first_seen.index(k)))
+        recommendations = []
+        for issue in ordered:
+            entry = grouped[issue]
+            recommendations.append({
+                'issue': entry['issue'],
+                'severity': entry['severity'],
+                'recommendation': entry['recommendation'],
+                'steps': entry['steps'],
+                'timeline': timeline_map.get(entry['severity'], 'Scheduled'),
             })
-            
         return recommendations
 
     def generate_tech_suggestions(self, technologies: List[str], technologies_with_confidence: List[Dict] = None) -> List[Dict]:
@@ -1415,17 +1990,18 @@ class ReportGenerator:
                     return ATTACK_KB[canonical]
             return generic
 
-        # Remediation lookup so every type carries its fix + timeline
+        # Remediation lookup so every type carries its fix + timeline.
+        # The fix comes from FIX_KB for the type itself (deterministic), the
+        # timeline from the worst severity this class has in the report.
         _recs = {r.get('issue', ''): r for r in self.generate_recommendations(vulnerabilities)}
         def _rec_for(vtype: str, sev: str):
-            for k, r in _recs.items():
-                if k and k in vtype:
-                    return r
-            _tl = {'CRITICAL': 'Immediate', 'HIGH': 'Urgent', 'MEDIUM': 'Scheduled',
-                   'LOW': 'Scheduled', 'INFO': 'Scheduled'}.get(sev.upper(), 'Scheduled')
-            return {'recommendation': ('Investigate against vendor guidance, apply the fix, '
-                                       'and re-test to confirm remediation.'),
-                    'timeline': _tl}
+            _issue, _fix = resolve_fix(vtype)
+            _tl = (_recs.get(_issue) or {}).get('timeline')
+            if not _tl:
+                _tl = {'CRITICAL': 'Immediate', 'HIGH': 'Urgent',
+                       'MEDIUM': 'Scheduled', 'LOW': 'Scheduled',
+                       'INFO': 'Scheduled'}.get(str(sev).upper(), 'Scheduled')
+            return {'recommendation': _fix, 'timeline': _tl}
 
         for vuln in vulnerabilities or []:
             if not isinstance(vuln, dict):
@@ -1456,6 +2032,7 @@ class ReportGenerator:
                     'assets_affected': [],
                     'severity': sev,
                     'remediation': rec.get('recommendation', ''),
+                    'remediation_steps': fix_steps(rec.get('recommendation', '')),
                     'timeline': rec.get('timeline', 'Scheduled'),
                     'confirmed_findings': [],
                     'verified_count': 0,
@@ -1502,6 +2079,14 @@ class ReportGenerator:
                      else (str(verification.get('evidence') or '')
                            if verification.get('evidence') else ''))
                     if isinstance(verification, dict) else ''),
+                # How the row was proven - the report renders it as a Proof
+                # line so a reader can replay the recipe themselves.
+                'proof_kind': (str(verification.get('proof_kind') or '')
+                               if isinstance(verification, dict) else ''),
+                'verification_by': (str(verification.get('by') or '')
+                                    if isinstance(verification, dict) else ''),
+                'verification_recipe': (str(verification.get('recipe') or '')
+                                        if isinstance(verification, dict) else ''),
             })
 
         return details
@@ -1648,42 +2233,171 @@ class ReportGenerator:
         return prefix + techniques
 
     def _generate_compliance_summary(self, vulnerabilities: List[Dict], results: Dict) -> Dict:
-        """Map vulnerabilities to GDPR/PCI-DSS compliance frameworks."""
-        gdpr_issues = []
-        pci_issues = []
+        """Map detected findings onto GDPR Art. 32 and PCI DSS requirements.
+
+        Written for a pentester, not a auditor: every entry says which
+        clause, which finding triggered it, what the exposure actually is
+        and what closes it.  It deliberately never claims certification or
+        PASS - Athena runs an automated technical scan, it does not perform
+        a compliance assessment.
+        """
+        gdpr_issues: List[str] = []
+        pci_issues: List[str] = []
         results = results if isinstance(results, dict) else {}
+
+        # GDPR Art. 32 relevance: a weakness that lets someone read or alter
+        # personal data in transit, at rest, or in the app itself.
+        gdpr_keys = ('XSS', 'Injection', 'Authentication', 'CSRF', 'IDOR',
+                     'Insecure Deserialization', 'Directory Listing',
+                     'Exposed', 'Security Header')
 
         for v in vulnerabilities or []:
             if not isinstance(v, dict):
                 continue
             vtype = v.get('type', '') or ''
-            if any(k in vtype for k in ['XSS', 'Injection', 'Authentication']):
-                gdpr_issues.append(f"Art 32: Inadequate technical measures to protect data integrity ({vtype})")
-            
+            url = str(v.get('url') or '').strip()
+            where = f' on {url}' if url else ''
+            issue, fix = resolve_fix(vtype)
+            short_fix = (fix.split('. ')[0].rstrip('.') + '.') if fix else ''
+
+            if any(k in vtype for k in gdpr_keys):
+                gdpr_issues.append(
+                    f"Art. 32(1)(b) - integrity & confidentiality at risk: "
+                    f"{vtype}{where}. {short_fix}")
+
             if 'SQL Injection' in vtype:
-                pci_issues.append(f"Req 6.5.1: Critical SQL Injection vulnerability identified")
+                pci_issues.append(
+                    f"Req 6.5.1 - SQL injection{where}: unparameterised "
+                    f"queries let an attacker read/alter data. {short_fix} "
+                    f"Confirm whether cardholder data is in scope.")
             if 'Authentication' in vtype or 'Weak Credentials' in vtype:
-                pci_issues.append(f"Req 8.2: Weak authentication/password management")
-                
+                pci_issues.append(
+                    f"Req 8.2/8.3 - weak authentication{where}: enforce MFA, "
+                    f"a banned-password list and lockout. {short_fix}")
+
         # Check for encrypted communication
         target = results.get('target', '') or ''
         if isinstance(target, str) and target.startswith('http://'):
-            gdpr_issues.append("Art 32: Data transmitted in cleartext (HTTP)")
-            pci_issues.append("Req 4.1: Use strong cryptography for sensitive data transmit")
+            gdpr_issues.append(
+                "Art. 32(1) - data sent in cleartext (HTTP): no transport "
+                "protection for personal data. Redirect to HTTPS and enable "
+                "HSTS.")
+            pci_issues.append(
+                "Req 4.1 - plaintext transport: serve the whole site over "
+                "TLS 1.2+ and send Strict-Transport-Security.")
+
+        if gdpr_issues:
+            gdpr_status = 'NON-COMPLIANT'
+            gdpr_meaning = (
+                "Automated scan found technical weaknesses that map to the "
+                "Art. 32 duty to protect personal data. Fix the items above "
+                "and re-scan; this is a technical finding, not a legal "
+                "determination.")
+        else:
+            gdpr_status = 'NOT_ASSESSED'
+            gdpr_meaning = (
+                "No GDPR-relevant weakness was seen by the automated checks. "
+                "That is NOT a pass: Athena scanned technical controls only, "
+                "and a manual compliance assessment is still required.")
+
+        if pci_issues:
+            pci_status = 'FAIL'
+            pci_meaning = (
+                "Automated scan found weaknesses that PCI DSS would fail "
+                "during a QSA review. Fix them before any assessment; scope "
+                "determination (CDE, cardholder data flows) is a manual, "
+                "QSA-led step.")
+        else:
+            pci_status = 'NOT_ASSESSED'
+            pci_meaning = (
+                "No PCI DSS-relevant issue was detected by automated checks. "
+                "That is NOT a pass - scope and control testing still need a "
+                "manual assessment by a qualified assessor.")
 
         return {
             'gdpr_assessment': {
-                'status': 'NON-COMPLIANT' if gdpr_issues else 'NOT_ASSESSED',
-                'findings': (list(set(gdpr_issues)) or [
+                'status': gdpr_status,
+                'standard': 'GDPR Art. 32 - security of processing',
+                'scope': ('Athena automated technical scan only - no data-flow '
+                          'mapping and no DPO/legal review.'),
+                'findings': (list(dict.fromkeys(gdpr_issues)) or [
                     'No GDPR-relevant issues detected by automated checks; '
-                    'a manual compliance assessment is still required.'])
+                    'a manual compliance assessment is still required.']),
+                'what_this_means': gdpr_meaning,
+                'status_explained': (
+                    "'NON-COMPLIANT' = at least one finding in this scan maps "
+                    "to an Article 32 duty, so the technical controls are not "
+                    "adequate yet. Fix the findings, re-scan, and the status "
+                    "re-evaluates."
+                    if gdpr_issues else
+                    "'NOT_ASSESSED' = nothing the scanner tests was flagged. "
+                    "It is NOT a pass: Article 32 was never assessed as a "
+                    "whole, so the honest wording is 'no technical issue "
+                    "found in this scan'."),
+                'in_plain_words': (
+                    "If a client asks 'are we GDPR Article 32 compliant?' "
+                    "answer: 'Not yet - the scan found weaknesses that would "
+                    "let an attacker read or change personal data. Each one "
+                    "has a specific fix; after we apply them and re-scan, we "
+                    "hand the result to your DPO for the full assessment.'"
+                    if gdpr_issues else
+                    "If a client asks 'are we GDPR Article 32 compliant?' "
+                    "answer: 'Our automated scan found no technical weakness "
+                    "that maps to it, but a scanner cannot certify "
+                    "compliance - your DPO still has to sign that off.'"),
+                'next_steps': ([
+                    'Step 1 - Apply the fix listed for each finding above '
+                    '(they are written as numbered steps).',
+                    'Step 2 - Re-scan the same target; the finding must be '
+                    'gone, not just lower in severity.',
+                    'Step 3 - Hand the result to your DPO/auditor to confirm '
+                    'scope and the non-technical Art. 32 controls.',
+                ] if gdpr_issues else [
+                    'Step 1 - Run a manual gap assessment against Art. 32 / '
+                    'Art. 5 with your DPO (automated checks cover technical '
+                    'controls only).',
+                    'Step 2 - Schedule a re-scan after any code or '
+                    'infrastructure change.',
+                ]),
             },
             'pci_dss_assessment': {
-                'status': 'FAIL' if pci_issues else 'NOT_ASSESSED',
-                'findings': (list(set(pci_issues)) or [
+                'status': pci_status,
+                'standard': 'PCI DSS Req 6.2/6.5 (secure coding) and Req 8 '
+                            '(access control)',
+                'scope': ('Athena automated technical scan only - CDE scope, '
+                          'segmentation and control testing require a QSA.'),
+                'findings': (list(dict.fromkeys(pci_issues)) or [
                     'No PCI DSS-relevant issues detected by automated checks; '
-                    'a manual compliance assessment is still required.'])
-            }
+                    'a manual compliance assessment is still required.']),
+                'what_this_means': pci_meaning,
+                'status_explained': (
+                    "'FAIL' = a finding here maps to a requirement a QSA "
+                    "would fail (SQL injection under Req 6, weak auth under "
+                    "Req 8). Fix it before any assessment is scheduled."
+                    if pci_issues else
+                    "'NOT_ASSESSED' = this scan found no PCI-relevant issue. "
+                    "It is NOT a pass: cardholder-data scope and control "
+                    "testing are manual and QSA-led."),
+                'in_plain_words': (
+                    "If a client asks 'does this pass PCI DSS?' answer: "
+                    "'No - the scan found weaknesses that an assessor would "
+                    "fail. Fix them, re-scan, then a QSA decides scope and "
+                    "signs off.'"
+                    if pci_issues else
+                    "If a client asks 'does this pass PCI DSS?' answer: "
+                    "'The scan found no PCI-relevant weakness, but only a "
+                    "QSA can assess PCI DSS - this is not a pass.'"),
+                'next_steps': ([
+                    'Step 1 - Apply the fix listed for each finding above.',
+                    'Step 2 - Re-scan to confirm the finding is gone.',
+                    'Step 3 - Ask a QSA whether the affected systems sit in '
+                    'the cardholder-data environment (CDE) and to validate '
+                    'the remaining requirements.',
+                ] if pci_issues else [
+                    'Step 1 - Plan a manual assessment with a QSA; automated '
+                    'checks cover only a subset of the requirements.',
+                ]),
+            },
         }
 
     def _dedup_vulnerabilities(self, vulnerabilities: List[Dict]) -> List[Dict]:
@@ -1751,25 +2465,25 @@ class ReportGenerator:
                 if not isinstance(v, dict):
                     continue
                 writer.writerow({
-                    'Type': v.get('type', ''),
+                    'Type': mask_paths(v.get('type', '')),
                     'Severity': v.get('severity', ''),
-                    'URL': v.get('url', ''),
-                    'Description': v.get('description', '')
+                    'URL': mask_paths(v.get('url', '')),
+                    'Description': mask_paths(v.get('description', ''))
                 })
 
     def export_to_sarif(self, results: Dict[str, Any], filename: str) -> None:
         """Export vulnerabilities to SARIF 2.1.0 (VS Code / GitHub code scanning)."""
         with open(filename, 'w', encoding='utf-8') as f:
             json.dump(build_sarif(
-                results.get('target', 'unknown'),
-                results.get('vulnerabilities', []) or [],
+                mask_paths(results.get('target', 'unknown')),
+                mask_paths_deep(results.get('vulnerabilities', []) or []),
             ), f, indent=2, default=str)
 
     def export_to_xml(self, results: Dict[str, Any], filename: str) -> None:
         """Export results to XML."""
         root = ET.Element("audit_results")
         target = ET.SubElement(root, "target")
-        target.text = results.get('target', 'unknown')
+        target.text = mask_paths(results.get('target', 'unknown'))
         
         vulns_elem = ET.SubElement(root, "findings")
         for v in results.get('vulnerabilities', []) or []:
@@ -1778,7 +2492,7 @@ class ReportGenerator:
             v_elem = ET.SubElement(vulns_elem, "finding")
             for key, val in v.items():
                 child = ET.SubElement(v_elem, key)
-                child.text = str(val)
+                child.text = mask_paths(str(val))
         
         
         ET.ElementTree(root).write(filename)
@@ -2438,10 +3152,11 @@ class ReportGenerator:
 
     def export_to_json(self, results: Dict[str, Any], filename: str) -> None:
         with open(filename, 'w', encoding='utf-8') as f:
-            json.dump(results, f, indent=2, default=str)
+            json.dump(mask_paths_deep(results), f, indent=2, default=str)
 
     def generate_pdf_report(self, results: Dict[str, Any], filename: str) -> bool:
         """Generate a PDF report from scan results using reportlab."""
+        results = mask_paths_deep(results)
         try:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle

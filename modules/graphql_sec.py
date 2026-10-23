@@ -1,5 +1,5 @@
 """
-Athena Omega - GraphQL security (graphql-cop 12 checks, pure Python)
+Athena - GraphQL security (graphql-cop 12 checks, pure Python)
 Endpoint discovery + introspection + misconfig checks. Never raises.
 """
 from typing import Any, Dict, List

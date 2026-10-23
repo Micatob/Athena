@@ -27,7 +27,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger("athena.ai")
 
@@ -967,10 +967,10 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
         return resolve_model(provider)
 
     async def _call_llm_provider(self, provider: AIProvider,
-                                  prompt: str,
-                                  temperature: float = 0.3,
-                                  agent_id: Optional[str] = None,
-                                  context_images: bool = False) -> Optional[str]:
+                                 prompt: str,
+                                 temperature: float = 0.3,
+                                 agent_id: Optional[str] = None,
+                                 context_images: bool = False) -> Optional[str]:
         """Call one specific provider; returns None on failure.
 
         Retryable failures (429 / 5xx) are retried up to

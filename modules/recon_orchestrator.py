@@ -1,5 +1,5 @@
 """
-Athena Omega - Recon Orchestrator (Athena native fan-out/fan-in)
+Athena - Recon Orchestrator (Athena native fan-out/fan-in)
 =====================================================================
 Runs independent recon tools concurrently, converges, merges into graph_lite.
 Every tool: timeout + never-raise + structured status. Missing dep = skip line.
@@ -37,7 +37,7 @@ async def _run_guarded(name: str, coro, timeout: float) -> Dict[str, Any]:
 
 async def omega_recon(target: str, discovery_results: Dict[str, Any] = None,
                       enabled: List[str] = None, wordlist: List[str] = None) -> Dict[str, Any]:
-    """Run Omega recon pack. Returns {tools, findings, graph_stats, duration_s}."""
+    """Run the Athena recon pack. Returns {tools, findings, graph_stats, duration_s}."""
     from .hard_guardrail import hard_guardrail_reason
     disc = discovery_results or {}
     t0 = time.monotonic()

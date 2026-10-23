@@ -1,4 +1,4 @@
-"""Omega fusion - no-degradation + power tests."""
+"""Athena recon-pack fusion - no-degradation + power tests."""
 import asyncio
 import sys
 from pathlib import Path

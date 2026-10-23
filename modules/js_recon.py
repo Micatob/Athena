@@ -1,5 +1,5 @@
 """
-Athena Omega - JS recon (jsluice concept, pure Python, offline-safe)
+Athena - JS recon (jsluice concept, pure Python, offline-safe)
 Fetches JS, extracts endpoints/secrets/sinks. Severity downgrades built-in:
 sink needs user-controlled source within 400 chars else low/info.
 Never raises. Bounded: max files, max bytes.

@@ -17,7 +17,7 @@ from modules.logging_config import setup_logging
 from modules.framework_config import FrameworkConfig, load_config
 from modules.discovery import DiscoveryModule
 from modules.vulnerability_scanner import VulnerabilityScanner
-from modules.reporting import ReportGenerator
+from modules.reporting import ReportGenerator, is_verify_step, mask_paths
 from modules.bruteforce import BruteforceModule
 from modules.protocol_scanner import SMBEnumerator, SNMPEnumerator, SMTPEnumerator, POP3Enumerator, IMAPEnumerator, ServiceBruteforcer
 from modules.cve_mapper import CVEMapper, VersionCVEResult
@@ -186,7 +186,11 @@ Examples:
 
     exploit_group = parser.add_argument_group('Automated Exploitation')
     exploit_group.add_argument('--no-auto-exploit', action='store_true',
-                               help='Skip automatic verification of detected vulnerabilities')
+                               help='Skip automatic verification of detected vulnerabilities '
+                                    '(findings stay exactly as detected - no re-probes, no exploit handlers)')
+    exploit_group.add_argument('--no-verify', dest='no_auto_exploit', action='store_true',
+                               help='Alias of --no-auto-exploit: skip the automatic '
+                                    'verification pass (read-only re-tests included)')
     exploit_group.add_argument('--exploit-aggressive', action='store_true',
                                help='Disable safe mode for automated exploitation (may cause side effects)')
     exploit_group.add_argument('--exploit-max', type=int, default=100,
@@ -354,15 +358,22 @@ Examples:
                                           'and automated exploitation. Default off so '
                                           'agents, API mode and CI stay non-interactive')
 
-    omega_group = parser.add_argument_group('Omega recon pack')
-    omega_group.add_argument('--no-omega', action='store_true',
-                             help='Skip the Omega recon pack (TLS/GraphQL/takeover/vhost/origin/JS/serialized/supply-chain)')
-    omega_group.add_argument('--omega-tools', default='',
-                             help='Comma list to restrict Omega pack (tls,graphql,takeover,vhost,origin,js,serialized,supply_chain)')
+    omega_group = parser.add_argument_group(
+        'Athena recon pack (TLS, GraphQL, takeover, vhost, origin, JS, '
+        'serialized, supply-chain)')
+    omega_group.add_argument('--no-recon-pack', '--no-omega',
+                             dest='no_omega', action='store_true',
+                             help='Skip the Athena recon pack '
+                                  '(--no-omega kept as an alias)')
+    omega_group.add_argument('--recon-tools', '--omega-tools',
+                             dest='omega_tools', default='',
+                             help='Comma list to restrict the Athena recon '
+                                  'pack (tls,graphql,takeover,vhost,origin,js,'
+                                  'serialized,supply_chain)')
     omega_group.add_argument('--roe-file',
                              help='RoE JSON file (targets, exclusions, allowed_techniques, window)')
     omega_group.add_argument('--list-settings', action='store_true',
-                             help='List the Omega settings registry and exit')
+                             help='List the Athena recon settings registry and exit')
 
     agent_group = parser.add_argument_group('Athena agent scanning (AI-guided vuln assessment)')
     agent_group.add_argument('--agents', action='store_true',
@@ -730,11 +741,11 @@ async def show_tool_status() -> None:
         if status['installed']:
             version = status['version'] or 'unknown version'
             cprint(f"  [+] {tool}: {version}")
-            cprint(f"      binary: {status['binary']}")
+            cprint(f"      binary: {mask_paths(status['binary'])}")
             if tool == 'nuclei':
                 templates = status.get('templates')
                 if templates:
-                    cprint(f"      templates: {templates}")
+                    cprint(f"      templates: {mask_paths(templates)}")
                 else:
                     cprint("      templates: MISSING - run: nuclei -update-templates")
         else:
@@ -930,14 +941,8 @@ def _flag_tool_disagreement(summary: Dict[str, Any],
     summary['native_critical_high'] = len(native)
 
 
-async def _quick_reachable(url: str, timeout: float = 10.0) -> bool:
-    """One cheap GET to decide whether fan-out engines should even start.
-
-    A host already blocking us answers with timeouts/refusals; hammering it
-    with 10 more dalfox runs only extends the block and burns scan time.
-    Any HTTP status (including WAF 403 or server 500) counts as reachable:
-    the host answered. Only network errors/timeouts count as unreachable.
-    """
+async def _probe_once(url: str, timeout: float = 10.0) -> bool:
+    """One GET: any HTTP status (WAF 403 included) means the host answered."""
     try:
         import aiohttp
         async with aiohttp.ClientSession(
@@ -949,6 +954,39 @@ async def _quick_reachable(url: str, timeout: float = 10.0) -> bool:
                 return True
     except Exception:
         return False
+
+
+async def _quick_reachable(url: str, timeout: float = 10.0,
+                           retries: int = 3) -> bool:
+    """Cheap GETs to decide whether fan-out engines should even start.
+
+    A host already blocking us answers with timeouts/refusals; hammering it
+    with 10 more dalfox runs only extends the block and burns scan time.
+    Any HTTP status (including WAF 403 or server 500) counts as reachable:
+    the host answered. Only network errors/timeouts count as unreachable.
+
+    One probe is not enough: a slow TLS handshake, or a WAF throttling the
+    first request after a full scan, used to fail closed here and silently
+    skip *all* verification (and sqlmap) against a host that was plainly
+    up - so this retries, both schemes (https first), before giving up.
+    """
+    base = str(url or '').strip()
+    if not base:
+        return False
+    if '://' in base:
+        if base.lower().startswith('https://'):
+            targets = [base, 'http://' + base[8:]]
+        else:
+            targets = [base, 'https://' + base[7:]]
+    else:
+        targets = [f'https://{base}', f'http://{base}']
+    for attempt in range(max(1, int(retries or 1))):
+        for candidate in targets:
+            if await _probe_once(candidate, timeout):
+                return True
+        if attempt < retries - 1:
+            await asyncio.sleep(1.0)
+    return False
 
 
 async def run_extended_tools(target: str,
@@ -1704,6 +1742,18 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
         desc_full = html.escape(str(vinfo.get('description', '')))
         remediation = html.escape(str(vinfo.get('remediation', '')))
         timeline = html.escape(str(vinfo.get('timeline', 'Scheduled')))
+        # Steps to apply vs the probe that proves it worked (training split)
+        _fix_steps, _proof = split_fix_steps(vinfo.get('remediation_steps'))
+        if _fix_steps:
+            fix_body = ('<ol class="fix-steps">'
+                        + ''.join(f'<li>{html.escape(s)}</li>'
+                                  for s in _fix_steps)
+                        + '</ol>')
+        else:
+            fix_body = f'<p>{remediation}</p>'
+        proof_body = (
+            f'<p class="fix-proof"><strong>Proof the fix worked:</strong> '
+            f'{html.escape(_proof)}</p>' if _proof else '')
         vcount = int(vinfo.get('verified_count', 0) or 0)
 
         confirmed_findings = [f for f in (vinfo.get('confirmed_findings') or []) if isinstance(f, dict)]
@@ -1713,12 +1763,34 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
         unver = [f for f in confirmed_findings if not f.get('verified') and str(f.get('verification_status', '')).lower() != 'inconclusive']
         inconclusive_note_total += len(inconc)
 
+        # Labels for the Proof column of the proven-findings table.
+        _proof_labels = {'response_signature': 'RESPONSE', 'timing': 'TIMING',
+                         'oob': 'OOB', 'observation': 'OBSERVED'}
+
+        def _proof_line(f):
+            """How this row was proven: recipe, engine and the evidence."""
+            detail = str(f.get('verification_detail') or '')
+            kind = _proof_labels.get(str(f.get('proof_kind') or '').strip().lower(), '')
+            if not kind and not detail:
+                return ''
+            label = f"Proof: {kind or 'RE-TEST'}"
+            recipe = str(f.get('verification_recipe') or '')
+            if recipe:
+                label += f" / {recipe}"
+            by = str(f.get('verification_by') or '')
+            if by:
+                label += f" ({by})"
+            if detail:
+                label += f" - {detail[:300]}"
+            return (f"<br><em class=\"proof-line\">{html.escape(label)}</em>")
+
         def _row(f, badge, badge_color):
             return (f"<tr><td><span class=\"sev-badge\" style=\"background:{badge_color}\">{badge}</span></td>"
                     f"<td><code>{html.escape(str(f.get('url', '')))}</code></td>"
                     f"<td><code>{html.escape(str(f.get('payload', ''))[:300])}</code></td>"
                     f"<td>{html.escape(str(f.get('description', ''))[:600])}"
                     + (f"<br><em>Evidence: {html.escape(str(f.get('evidence', ''))[:300])}</em>" if f.get('evidence') else '')
+                    + _proof_line(f)
                     + (f"<br><span class=\"conf\">confidence: {html.escape(str(f.get('confidence', '')))}</span>" if f.get('confidence') else '')
                     + "</td></tr>")
 
@@ -1742,7 +1814,8 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
         if inconc:
             findings_html += (f'<div class="inconclusive-note">Inconclusive re-tests for this type: '
                               f'<strong>{len(inconc)}</strong> — the exploitation runner could not reproduce them '
-                              f'(no proof). They are <strong>not listed as findings</strong>; re-test manually before acting.</div>')
+                              f'(no proof). They stay <strong>unverified leads, never confirmed findings</strong>; '
+                              f're-test manually before acting.</div>')
 
         vuln_rows += f"""
         <tr class="vuln-card">
@@ -1758,7 +1831,9 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
                     <p><strong>Attacker gains:</strong> {gains}</p>
                     <p><strong>Tools an attacker uses:</strong> {tools}</p>
                 </details>
-                <div class="remediation"><strong>Fix:</strong> {remediation}<br>
+                <div class="remediation"><strong>Fix - do this in order:</strong>
+                {fix_body}
+                {proof_body}
                 <em>Timeline: {timeline}</em></div>
             </td>
         </tr>"""
@@ -1781,14 +1856,25 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
     for r in (audit.get('remediation_recommendations') or []):
         if not isinstance(r, dict):
             continue
+        # numbered steps first (training-friendly); the paragraph remains as
+        # the fallback for any producer that does not carry steps yet
+        _steps = [str(s) for s in (r.get('steps') or []) if s]
+        if _steps:
+            _body = ('<ol class="fix-steps">'
+                     + ''.join(f'<li>{html.escape(s)}</li>' for s in _steps)
+                     + '</ol>')
+        else:
+            _body = f"<p>{html.escape(str(r.get('recommendation', '')))}</p>"
         rec_items += f"""
         <div class="rec-item">
-            <strong>{r.get('issue')}</strong> ({r.get('severity')})<br>
-            {r.get('recommendation')}
-            <em>Timeline: {r.get('timeline')}</em>
+            <strong>{html.escape(str(r.get('issue', '')))}</strong>
+            ({html.escape(str(r.get('severity', '')))})<br>
+            {_body}
+            <em>Timeline: {html.escape(str(r.get('timeline', '')))}</em>
         </div>"""
 
     no_findings = audit.get('no_vulnerabilities_found', False)
+    compliance_section = format_compliance_html(audit.get('compliance_audit', {}))
     asset_summary = summary.get('assets_discovered') or {}
     if not isinstance(asset_summary, dict):
         asset_summary = {}
@@ -2130,7 +2216,7 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
         attempt_rows = ''
         badge = {'confirmed': '#2e7d32', 'possible': '#b8860b', 'inconclusive': '#4a4a5a'}
         proof_label = {'response_signature': 'RESPONSE', 'timing': 'TIMING',
-                       'oob': 'OOB', 'none': '—'}
+                       'oob': 'OOB', 'observation': 'OBSERVED', 'none': '—'}
         for a in attempts:
             attempt_status = str(a.get('status', 'inconclusive'))
             colour = badge.get(attempt_status, '#4a4a5a')
@@ -2145,9 +2231,10 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
                 f"<td>{html.escape(str(a.get('detail', '')))}</td></tr>")
         _by_proof = summary.get('exploitation_by_proof') or {}
         _proof_bits = ', '.join(
-            f"{k}: {_by_proof[k]}" for k in ('response_signature', 'timing', 'oob')
+            f"{k}: {_by_proof[k]}"
+            for k in ('response_signature', 'timing', 'oob', 'observation')
             if isinstance(_by_proof, dict) and _by_proof.get(k))
-        _proof_line = (f" Proof kinds — {_proof_bits}." if _proof_bits else "")
+        _proof_summary = (f" Proof kinds — {_proof_bits}." if _proof_bits else "")
         _corr_line = ""
         if summary.get('corroborated_findings') or summary.get('tool_only_findings'):
             _corr_line = (f" Corroborated (native+nuclei agree): "
@@ -2167,7 +2254,7 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
        Confirmed: <strong>{summary.get('exploitation_confirmed', 0)}</strong> |
        Possible: <strong>{summary.get('exploitation_possible', 0)}</strong> |
        Inconclusive: <strong>{summary.get('exploitation_inconclusive', 0)}</strong> |
-       Demonstrations in this report: <strong>{summary.get('successful_demonstrations', 0)}</strong>{_proof_line}{_corr_line}</p>
+       Demonstrations in this report: <strong>{summary.get('successful_demonstrations', 0)}</strong>{_proof_summary}{_corr_line}</p>
     <table>
         <thead><tr><th>Result</th><th>Proof</th><th>Type</th><th>URL</th><th>Evidence / reason</th></tr></thead>
         <tbody>{attempt_rows}</tbody>
@@ -2217,7 +2304,7 @@ def _generate_html_report(report: Dict[str, Any]) -> str:
         vulnerabilities on the target. Discovered assets: <strong>{asset_text}</strong>.</p>
     </div>"""
 
-    return f"""<!DOCTYPE html>
+    return mask_paths(f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -2346,16 +2433,109 @@ table.vuln-main td {{ vertical-align: top; }}
     {coverage_section}
 
     <h2>Remediation Recommendations</h2>
+    <p><strong>One consolidated fix per weakness class</strong> found in this
+    scan (several findings of the same class are grouped into a single entry).
+    Each entry is a numbered checklist: do the steps in order - the first ones
+    change the code/config, the last one is the re-test that proves the
+    weakness is actually closed. Severity and timeline come from the findings
+    themselves.</p>
 
     {rec_items}
 
     {ai_section}
 
     <h2>Compliance</h2>
-    <pre style="background:#1a1a2e;padding:15px;border-radius:6px;overflow-x:auto;">{json.dumps(audit.get('compliance_audit', {}), indent=2, default=str)}</pre>
+    {compliance_section}
 </div>
 </body>
-</html>"""
+</html>""")
+
+
+def split_fix_steps(steps: Any) -> tuple:
+    """Split fix steps into ``(ordered steps, verification step)``.
+
+    FIX_KB entries end with the probe that proves the weakness is closed.
+    Pulling it out lets the report show "do this in order" separately from
+    "proof the fix worked" - the distinction that matters in training and
+    in a client report.
+    """
+    items = [str(s) for s in (steps or []) if s]
+    if len(items) > 1 and is_verify_step(items[-1]):
+        return items[:-1], items[-1]
+    return items, ''
+
+
+def format_compliance_html(compliance: Any) -> str:
+    """Readable compliance block for the HTML report.
+
+    The raw JSON dump this replaces told a pentester nothing: statuses with
+    no scope, no meaning and no next action.  Each framework now renders as
+    status -> what that status means -> the mapped findings -> next steps,
+    with an explicit "this is a scan, not an assessment" banner.
+    """
+    if not isinstance(compliance, dict) or not compliance:
+        return ('<p><em>No compliance mapping was produced for this scan.</em>'
+                '</p>')
+
+    def _esc(value: Any) -> str:
+        return html.escape(str(value if value is not None else ''))
+
+    order = (
+        ('gdpr_assessment', 'GDPR',
+         'GDPR Art. 32 - security of processing'),
+        ('pci_dss_assessment', 'PCI DSS',
+         'PCI DSS Req 6.2/6.5 (secure coding) and Req 8 (access control)'),
+    )
+    status_color = {
+        'NON-COMPLIANT': '#ff4444', 'FAIL': '#ff4444',
+        'NOT_ASSESSED': '#ffbb33', 'PASS': '#2e7d32',
+        'COMPLIANT': '#2e7d32',
+    }
+
+    out = [
+        '<div class="compliance-note"><strong>Scope:</strong> this block is '
+        'produced by an automated technical scan. It flags findings that map '
+        'to these frameworks - it is <strong>not</strong> a certification, '
+        'audit or legal opinion. A manual assessment (DPO / QSA) is still '
+        'required for sign-off.</div>'
+    ]
+    for key, name, standard in order:
+        node = compliance.get(key)
+        if not isinstance(node, dict):
+            continue
+        status = str(node.get('status') or 'NOT_ASSESSED')
+        color = status_color.get(status.upper(), '#999')
+        findings = [f for f in (node.get('findings') or []) if f]
+        steps = [s for s in (node.get('next_steps') or []) if s]
+        items = ''.join(f'<li>{_esc(f)}</li>' for f in findings)
+        step_items = ''.join(f'<li>{_esc(s)}</li>' for s in steps)
+        plain = _esc(node.get('in_plain_words'))
+        explained = _esc(node.get('status_explained'))
+        out.append(f"""
+    <div class="rec-item">
+        <strong>{_esc(name)}</strong> -
+        <span class="sev-badge" style="background:{color}">{_esc(status)}</span><br>
+        <em>{_esc(node.get('standard') or standard)}</em><br>
+        <strong>Status explained:</strong> {explained}<br>
+        <strong>What this means:</strong> {_esc(node.get('what_this_means'))}<br>
+        <strong>In plain words:</strong> <em>{plain}</em><br>
+        <strong>Findings mapped to this framework:</strong>
+        <ul>{items or '<li><em>None detected by automated checks</em></li>'}</ul>
+        <strong>Steps to take:</strong>
+        <ol>{step_items or '<li><em>Manual assessment still required</em></li>'}</ol>
+        <em>Scope: {_esc(node.get('scope'))}</em>
+    </div>""")
+
+    extra = [k for k in compliance
+             if k not in {k for k, _, _ in order} and isinstance(compliance[k], dict)]
+    if extra:
+        payload = {k: compliance[k] for k in extra}
+        out.append(
+            '<details><summary>Raw compliance data (machine readable)</summary>'
+            f'<pre style="background:#1a1a2e;padding:15px;border-radius:6px;'
+            f'overflow-x:auto;">{html.escape(json.dumps(payload, indent=2, default=str))}'
+            '</pre></details>')
+    return '\n'.join(out)
 
 
 def ai_filter_notice(original: int, kept: int, filtered: int) -> str:
@@ -2573,13 +2753,20 @@ async def run_ai_analysis(target: str, discovery: Dict[str, Any],
 async def run_auto_exploitation(target: str, vulnerabilities: List[Dict[str, Any]],
                                 args: argparse.Namespace,
                                 waf_info: Dict[str, Any] = None,
-                                auth: AuthContext = None) -> Dict[str, Any]:
+                                auth: AuthContext = None,
+                                known_reachable: bool = False) -> Dict[str, Any]:
     """Verify detected vulnerabilities automatically, inside engagement scope.
 
     Returns the runner summary (``status``/``confirmed``/``possible``/
     ``inconclusive``/``attempts``) so the report and the post-exploitation
     stage can consume the evidence. Never raises: a failure to run is
     reported as a denied/skipped summary, not a crash.
+
+    ``known_reachable`` skips the reachability probe: the caller only sets
+    it when this run *just* received HTTP responses from the host (findings
+    exist), so one throttled probe must not zero out verification.  A host
+    that goes dark afterwards is caught by the verifier's 3-strike circuit
+    breaker instead.
     """
     from modules.exploitation_runner import ExploitationRunner
 
@@ -2599,8 +2786,10 @@ async def run_auto_exploitation(target: str, vulnerabilities: List[Dict[str, Any
 
     # Reachability gate: verifying findings against a host that already
     # blocks us burns request_timeout per finding (40s x N) for nothing but
-    # timeout lines. Skip with one honest line instead.
-    if target and not await _quick_reachable(target):
+    # timeout lines. Skip with one honest line instead.  A scan that just
+    # produced findings already proved the host answers, so the probe (with
+    # its retries) only runs when we cannot claim that.
+    if target and not known_reachable and not await _quick_reachable(target):
         cprint(f"  [*] Automated exploitation skipped: target not answering "
                f"(timeout/refused) - verification deferred to avoid hammering "
                f"a blocking host")
@@ -2965,9 +3154,9 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                 cprint("  [!] Later phases fall back to the target URL only. "
                        "This run will be marked PARTIAL.\n")
 
-        # OMEGA PACK - Athena fan-out recon (TLS/GraphQL/takeover/vhost/origin/JS).
+        # ATHENA RECON PACK - Athena fan-out recon (TLS/GraphQL/takeover/vhost/origin/JS).
         # Additive: never replaces discovery, only appends evidence-backed findings.
-        # Skip on resume-with-checkpoint, skip with --no-omega, never raises.
+        # Skip on resume-with-checkpoint, skip with --no-recon-pack, never raises.
         if (not getattr(args, 'no_omega', False)
                 and args.mode in ('full', 'all', 'discovery', 'recon', 'vuln')
                 and isinstance(discovery_results, dict)):
@@ -2984,18 +3173,18 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                         _roe = _load_roe(args.roe_file)
                         _verdict = _roe.check(target)
                         if not _verdict.get('allowed', False):
-                            cprint(f"  [!] Omega pack blocked by RoE: {_verdict.get('reason','')}")
+                            cprint(f"  [!] Athena recon pack blocked by RoE: {_verdict.get('reason','')}")
                             _roe = 'blocked'
                     except Exception as _e:
                         cprint(f"  [*] RoE file unreadable, continuing without RoE: {_e}")
                 if _roe != 'blocked':
-                    with _phase('omega recon pack'):
+                    with _phase('athena recon pack'):
                         from modules.recon_orchestrator import omega_recon as _omega
                         omega_results = await _omega(target, discovery_results, enabled=_omega_tools)
                     _of = omega_results.get('findings', []) if isinstance(omega_results, dict) else []
                     _tools = omega_results.get('tools', []) if isinstance(omega_results, dict) else []
                     discovery_results['omega'] = omega_results
-                    cprint(f"  [+] Omega pack: {len(_of)} finding(s) from {len(_tools)} tool(s) "
+                    cprint(f"  [+] Athena recon pack: {len(_of)} finding(s) from {len(_tools)} tool(s) "
                            f"in {omega_results.get('duration_s', 0)}s")
                     try:
                         from modules.graph_lite import GraphLite as _GL
@@ -3006,7 +3195,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                     except Exception:
                         pass
             except Exception as _e:
-                cprint(f"  [*] Omega pack skipped: {_e}")
+                cprint(f"  [*] Athena recon pack skipped: {_e}")
 
         # Prompt-B coverage: form-derived login (when no pre-auth ran) +
         # headless-browser crawl.  Merged URLs feed the vuln stage below;
@@ -3197,7 +3386,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
             for summary in external_tools:
                 if isinstance(summary, dict) and summary.get('tool') == 'httpx':
                     _merge_httpx_into_discovery(discovery_results, summary)
-            # Omega findings join the report set (evidence-backed only).
+            # Athena recon-pack findings join the report set (evidence-backed only).
             # Normalized to the scanner shape so triage/exploitation/report flow untouched.
             try:
                 _omega_f = ((omega_results or {}).get('findings') or []) if isinstance(omega_results, dict) else []
@@ -3216,20 +3405,23 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                                 'hidden-vhost', 'serialized-candidate', 'mal-package', 'vuln-package'):
                             continue
                     vulnerabilities.append({
-                        'type': str(_of.get('type', 'omega-finding')),
+                        'type': str(_of.get('type', 'athena-finding')),
                         'url': str(_of.get('url', _of.get('subdomain', _of.get('vhost', _of.get('ip', target))))),
                         'severity': _sev,
-                        'description': str(_of.get('description', _of.get('evidence', f"Omega {_of.get('omega_tool','')} finding"))),
+                        'description': str(_of.get('description', _of.get('evidence', f"Athena {_of.get('omega_tool','recon')} finding"))),
                         'evidence': _of.get('evidence', _of),
                         'confidence': str(_of.get('verdict', _of.get('confidence', 'medium'))),
-                        'source': f"omega_{_of.get('omega_tool','pack')}",
+                        'source': f"athena_{_of.get('omega_tool','recon')}",
                         'verified': _of.get('verdict') == 'confirmed',
+                        # Origin the probe reached: a scheme-less vhost target
+                        # needs it to re-send Host: headers during verification.
+                        'origin': str(target),
                     })
                     _added += 1
                 if _added:
-                    cprint(f"  [+] Omega contributed {_added} finding(s) to the report set")
+                    cprint(f"  [+] Athena recon pack contributed {_added} finding(s) to the report set")
             except Exception as _e:
-                cprint(f"  [*] Omega merge skipped: {_e}")
+                cprint(f"  [*] Athena recon pack merge skipped: {_e}")
             if args.pause:
                 input("  [*] Paused. Press Enter to continue...")
 
@@ -3465,9 +3657,13 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
         if vulnerabilities and not getattr(args, 'no_auto_exploit', False):
             async def _run_exploit_stage():
                 try:
+                    # Findings only exist because this run received HTTP
+                    # responses from the host, so the standalone probe (one
+                    # throttled GET used to deny *all* verification) is moot.
                     return await run_auto_exploitation(target, vulnerabilities, args,
                                                        waf_info=waf_info,
-                                                       auth=auth_ctx)
+                                                       auth=auth_ctx,
+                                                       known_reachable=True)
                 except Exception as exc:
                     cprint(f"  [!] Automated exploitation aborted ({exc}); continuing to reporting")
                     try:
@@ -4720,7 +4916,7 @@ async def main():
     if getattr(args, 'list_settings', False):
         try:
             from modules.settings_registry import describe
-            cprint("  OMEGA SETTINGS REGISTRY")
+            cprint("  ATHENA RECON SETTINGS REGISTRY")
             for s in describe():
                 cprint(f"  {s['key']:<22} default={s['default']} [{s['type']}] env={s['env']} - {s['help']}")
         except Exception as exc:

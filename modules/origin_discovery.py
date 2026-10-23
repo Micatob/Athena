@@ -1,5 +1,5 @@
 """
-Athena Omega - Origin discovery (CDN/WAF unmasking, fail-closed)
+Athena - Origin discovery (CDN/WAF unmasking, fail-closed)
 Passive pivots (SPF/MX/SAN/favicon) + direct-fetch confirm.
 60% HTML + 25% cert + 15% headers scoring. Never raises, SSRF-guarded.
 """

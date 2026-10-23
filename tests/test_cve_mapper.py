@@ -16,7 +16,6 @@ All tests are network-free: NVD I/O is monkeypatched.
 """
 
 import asyncio
-import json
 import re
 import sys
 from pathlib import Path

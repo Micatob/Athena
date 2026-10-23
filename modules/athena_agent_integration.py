@@ -27,25 +27,19 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import os
-import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional
 
 from modules.ai_integration import (
     AIIntegration,
     AIProvider,
-    AI_PROVIDERS,
     configured_providers,
     extract_json,
-    resolve_model,
-    resolve_provider,
 )
-from modules.framework_config import FrameworkConfig
 from modules.console import cprint
 from modules.logging_config import setup_logging
 
@@ -355,7 +349,6 @@ class AthenaAgentEngine:
             return None
 
         primary = self.ai.provider
-        order = [p for p in available if p != primary] + [primary] if primary in available else list(available)
         ordered: List[AIProvider] = []
         if primary in available:
             ordered.append(primary)
@@ -518,7 +511,9 @@ Rules:
         """
         if not self.config.enabled:
             cprint("  [*] Athena agent scanning disabled (set ATHENA_AGENTS_ENABLED=1 to enable)")
-            return {"agents": False, "families": [], "assessments": [], "provider": self.ai.last_provider.value if self.ai.enabled else "none"}
+            return {"agents": False, "families": [], "assessments": [],
+                    "provider": (self.ai.last_provider.value
+                                 if self.ai.enabled else "none")}
 
         if not self.ai.enabled:
             cprint("  [*] Athena agent scanning enabled but no AI provider key configured")
