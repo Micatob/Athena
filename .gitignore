@@ -26,10 +26,17 @@ AETHELRED_AUTHORIZATION.txt
 
 # Logs
 *.log
+*.log.*
 *.jsonl
+*.jsonl.*
 aethelred.log
+aethelred.log.*
+aethelred_structured.jsonl*
 athena_audit.log*
 test_*.log
+# Misnamed console captures (log content with no extension, written by
+# accidental redirects like `> modules.athena_agent_integration`)
+modules.*_agent_integration
 
 # Reports
 report_*.json
