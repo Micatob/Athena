@@ -198,14 +198,14 @@ Key variables (all optional; sane defaults exist):
 
 | Mode | Runs | Use case | Verdict |
 |---|---|---|---|
-| `full` *(default)* | Discovery + Omega pack → vuln scan → nuclei/dalfox/httpx/wafw00f → bruteforce → enumeration → CVE+KEV → AI triage → verified exploitation → report | Complete assessment | ✅ **GOOD — recommended for real targets** |
+| `full` *(default)* | Discovery + Athena recon pack → vuln scan → nuclei/dalfox/httpx/wafw00f → bruteforce → enumeration → CVE+KEV → AI triage → verified exploitation → report | Complete assessment | ✅ **GOOD — recommended for real targets** |
 | `all` | Everything `full` does, forced exhaustive (all vuln classes + all bruteforce + all enum) | Max-coverage audit, labs | ✅ **GOOD — the all-out scan** (see command below) |
-| `discovery` | Recon only (crawl, ports, fingerprint, emails) + Omega pack + enumeration + **hidden-directory/backup-file scanner** | Asset mapping, low-noise recon | ✅ Good |
+| `discovery` | Recon only (crawl, ports, fingerprint, emails) + Athena recon pack + enumeration + **hidden-directory/backup-file scanner** | Asset mapping, low-noise recon | ✅ Good |
 | `vuln` | Light discovery + vulnerability scan only | Fast vuln check against known URLs | ✅ Good |
-| `recon` | Discovery + Omega pack + bruteforce + enumeration + CVE mapping | Extended recon with CVE context | ✅ Good |
+| `recon` | Discovery + Athena recon pack + bruteforce + enumeration + CVE mapping | Extended recon with CVE context | ✅ Good |
 | `bruteforce` | Discovery + credential testing | Password/default-cred audit | ⚠️ Niche — use for cred audits only |
 
-Every HTTP mode runs **PHASE 0 WAF gate first** (native + wafw00f, auto-tunes to low-rate + bypass payloads) and the **Omega recon pack** (TLS / GraphQL / takeover / vhost / origin / JS secrets / serialized / supply-chain, `--no-omega` to skip, `--omega-tools` to restrict). Omega findings with evidence join the report set as `source=omega_*`; info/dev-refs stay in the SQLite graph (`~/.athena/graph.db`) only.
+Every HTTP mode runs **PHASE 0 WAF gate first** (native + wafw00f, auto-tunes to low-rate + bypass payloads) and the **Athena recon pack** (TLS / GraphQL / takeover / vhost / origin / JS secrets / serialized / supply-chain, `--no-recon-pack` to skip, `--recon-tools` to restrict; `--no-omega` / `--omega-tools` still work as aliases). Recon-pack findings with evidence join the report set as `source=athena_*`; info/dev-refs stay in the SQLite graph (`~/.athena/graph.db`) only.
 
 **All-out scan (low-FP, max coverage):**
 ```powershell
@@ -285,6 +285,33 @@ API mode (`-m api` / `--api`) additionally serves `GET /scans`, `GET /scans/<id>
 
 See the [Post-exploitation](#post-exploitation) section below.
 
+### 8. Verification & proof (`--no-verify` / `--oob-domain`)
+
+Every HTTP scan ends with a **verification pass** that re-tests each URL-bearing detection and turns it into an evidenced proof — or honestly leaves it as a lead. Findings promoted during the pass show a `Proof:` line in the report (`RESPONSE`, `OBSERVED`, `TIMING`, `OOB`); findings that survive no check stay `UNVERIFIED` with `proven: 0`. The pass is **on by default** and read-only (GET/OPTIONS re-requests; payloads are only replayed exactly as the scanner already sent them — no payload execution, no state change).
+
+Three proof tiers, cheapest first (`modules/verification/reverify.py`):
+
+| Tier | Recipe | What proves it |
+|---|---|---|
+| **L1 — self-evident** | `observation` | The detection *is* the record: a DNS/SPF/MX lookup, a TLS/certificate parse, a WAF fingerprint from an active probe. Nothing to re-request, so no request is sent → reported as `OBSERVED`. |
+| **L1 — re-check** | `header_absence`, `marker_present`, `exposed_content`, `allowed_method`, `origin_reflection`, `open_redirect` | Re-fetch the URL and re-check the *same condition*: the header is still absent/disclosed, the comment or matcher marker is still in the body, the backup file still answers 200 with file content, TRACE/PUT still allowed, the attacker Origin still reflected, the redirect still leaves the site. 1–3 read-only requests each. |
+| **L2 — differential** | `expression_evaluation`, `boolean_differential`, `vhost_differential` | Numbers instead of vibes: a computed SSTI result against a second control expression (`{{7*7}}` → `49` vs a control), a true-vs-false payload pair measured against a response-size noise floor, a candidate Host header against two random control hosts. |
+| **L3 — oracles** | timing / OOB (exploit handlers) | `--oob-domain <your-domain>` wires out-of-band callback proof (marker `<token>.oob.<domain>`, `--oob-wait` seconds per finding); timing confirmation runs in the handler path. |
+
+Rules the pass never breaks:
+
+- **No guessing.** A finding with no recipe and no handler stays inconclusive — a lead is never promoted to proof by guessing.
+- **Live beats stale.** When both exist, a live re-verification result (e.g. "marker gone") outranks the scanner's stored detection markers; static self-evident confirmation is only used when the re-check couldn't run.
+- **Fail-soft.** Three consecutive connection errors trip a circuit breaker so a host that goes dark mid-scan can't eat `timeout × findings` seconds; network errors are recorded as `verification.error`, never as a confirmed or a disproved.
+- **Handler first, re-check as fallback** for supported types (sqlmap/dalfox-style confirmations); every other URL-bearing finding goes straight to re-verification.
+
+Turn it off (findings then stay exactly as detected — no re-probes):
+
+```powershell
+python athena.py -t TARGET --no-verify          # alias of --no-auto-exploit
+python athena.py -t TARGET --oob-domain oob.example.com --oob-wait 60   # enable OOB oracle proof
+```
+
 ---
 
 ## CLI reference
@@ -309,6 +336,8 @@ python athena.py -t TARGET -m MODE [options]
 | `-o, --output` | `html` \| `json` \| `csv` \| `pdf` \| `sarif` \| `all` |
 | `--resume` / `--pause` | Session control |
 | `--confirm-dangerous` | Interactive Allow/Deny before nuclei, sqlmap/dalfox/wafw00f/httpx, and automated exploitation (default off) |
+| `--no-auto-exploit` / `--no-verify` | Skip the automatic verification pass — findings stay exactly as detected, no read-only re-probes or exploit handlers |
+| `--oob-domain` / `--oob-wait` | Operator-owned domain for out-of-band callback proof (marker `<token>.oob.<domain>`); seconds to wait per finding |
 | `--version` | Print the Athena release version and exit |
 | `--guide` / `--list-plugins` | Docs & extension tooling |
 | `--list-tools` | Show detected external tools (binary, version, templates) and exit |
@@ -833,7 +862,7 @@ The following items are **documented but incomplete** in the current codebase:
 
 4. **Docs drift.** `docs/USER_GUIDE.md` and `docs/API_REFERENCE.md` describe API behavior that was implemented in the current codebase but should be verified against it (e.g. rate-limit values, `--api` defaults). `.env.example` still mixes unused API settings.
 
-### Omega-era gaps (verified 2026-10-15 on a live ModSecurity host — implement one day)
+### Athena recon-pack gaps (verified 2026-10-15 on a live ModSecurity host — implement one day)
 
 5. **Chromium deferred (data budget).** `playwright` installs, but the ~170 MB browser download is intentionally skipped on metered links — every run logs `Headless crawl skipped` until the operator runs `playwright install chromium` with data to spare. Detection, auth, and vuln scanning are unaffected; `run_coverage_stage` picks Chromium up automatically once present.
 

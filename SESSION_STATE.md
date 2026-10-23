@@ -1339,3 +1339,281 @@ unrelated files; its work was deliberately left uncommitted.
   `probe_assumptions.py`, `test_fixes12.py`, `test_bug5.py`.
   PowerShell quirk: never `python -c` with quotes/heredocs - write a temp
   script instead.
+
+---
+
+# Remediation / Compliance Readability Session - 2026-10-22
+
+## Trigger
+Operator reviewed `report_nacosogitech.com.ng.html` and asked for:
+(a) one consolidated, real fix per detected vulnerability - no FP-guess
+    style placeholders, (b) compliance output a pentester can actually read,
+(c) an explanation of the UNVERIFIED / `confidence: low` rows.
+
+## What changed (only these files are mine)
+
+### `modules/reporting.py`
+- NEW module-level `FIX_KB` (~60 classes) + `resolve_fix(vtype)`:
+  ordered substring match (specific first - NoSQL before SQL, SSE-Template
+  before Template, Missing Security Header before Security Header).
+  Every class carries a concrete, re-testable fix (what to change, in which
+  layer, and the probe that proves it gone).
+- `generate_recommendations()` rewritten: groups findings by resolved class
+  -> ONE entry per class (fix), severity/timeline taken from the findings
+  (worst wins), severity-sorted output. Kills two live-report bugs:
+  * the "Investigate this finding against vendor guidance, apply the fix"
+    placeholder (SSTI/XPath/LDAP/CSRF all fell through to it);
+  * duplicate entries with conflicting severities
+    ("Directory Listing" MEDIUM vs "Directory Listing Enabled" HIGH,
+    "Sensitive Comment" LOW vs "...in Source" MEDIUM) - the old dedup key
+    was the map key, so the second phrasing always fell through.
+- `_generate_vulnerability_details._rec_for()` now resolves the fix from
+  `resolve_fix()` directly; timeline still follows the class's worst
+  severity in the report. Placeholder text gone.
+- `_generate_compliance_summary()` rewritten for a pentester: each framework
+  now returns `standard`, `scope`, `what_this_means`, `next_steps` beside
+  `status`/`findings`, and each finding is phrased as
+  "clause - weakness on <URL>. <first sentence of its fix>".
+  Statuses are UNCHANGED (clean -> NOT_ASSESSED both, SQLi -> PCI FAIL),
+  still never claims PASS/certification. GDPR relevance keys widened to
+  include CSRF/IDOR/exposure/header findings.
+
+### `athena.py`
+- NEW `format_compliance_html()`; the raw `<pre>{json.dumps(...)}` compliance
+  dump is replaced by rendered cards (status badge, what it means, mapped
+  findings, next steps, scope) under a "this is a scan, not a
+  certification" banner; unknown extra keys still available in a
+  `<details>` raw block.
+- Remediation heading now states it is one consolidated fix per class.
+
+### `tests/test_remediation_kb.py` (NEW, 30 tests)
+No-placeholder-per-type (parametrised over all 10 live finding types),
+class-specific fix needles, consolidation (10 findings -> 7 entries),
+severity-from-finding, compliance readability + HTML not-a-JSON-dump,
+status semantics unchanged.
+
+### `tests/test_cve_mapper.py`
+- Dropped unused `import json` (was 1 of the 14 NEW flake8 findings).
+
+## Verification
+- Full suite: **1177 passed, 1 skipped** (1147 before + 30 new).
+- flake8 vs baseline: **my files clean** (athena.py, modules/reporting.py,
+  tests/test_remediation_kb.py, tests/test_cve_mapper.py).
+  13 NEW findings remain, ALL from Kilo's commit 91634fc - see below.
+- bandit vs baseline: 0 blocking.
+- Probe of the real nacosogitech finding set:
+  10 findings -> 7 consolidated entries, every one a real fix;
+  compliance JSON/HTML readable; no vendor-guidance string anywhere.
+
+## :warning Kilo Code debt in HEAD (operator word given for ONE fix only)
+Commit `91634fc` (Kilo) adds 13 new flake8 findings, and one was a real
+runtime break on the CI Python versions:
+- `modules/ai_integration.py:384` - `_warned_bands: Set[float]` with **no
+  `Set` import** (F821). Local Python 3.14 hides it (PEP 649 lazy
+  annotations), so tests pass here; CI runs **3.10/3.11/3.12**, where the
+  annotation is evaluated at import -> `NameError` -> the test job fails.
+  **FIXED this session with the operator's word**: added `Set` to the
+  `from typing import ...` line in `modules/ai_integration.py` (one word,
+  behaviour-preserving). F821 is gone; 12 lint findings remain.
+- Still open (Kilo's files, NOT touched): 12 NEW flake8 findings - 2x E127
+  + 1 E501/F841 in `modules/ai_integration.py` /
+  `modules/athena_agent_integration.py`, and 9 unused imports (F401) in the
+  latter (incl. `typing.Set`/`typing.Tuple`, imported into the wrong file).
+  **The CI lint job stays red until these are cleaned** - operator has not
+  authorised touching Kilo's files beyond the one-line F821 fix.
+
+## Working tree
+- Mine (ready to commit): `athena.py`, `modules/reporting.py`,
+  `tests/test_remediation_kb.py`, `tests/test_cve_mapper.py`.
+- NOT mine: `modules/logging_config.py` (modified by someone else).
+- Junk to leave alone: `aethelred.log.1`, `aethelred_structured.jsonl.1`,
+  `modules.athena_agent_integration`, `modules.strix_agent_integration`.
+- Commit with a pathspec-limited command:
+  `git commit -m "..." -- athena.py modules/reporting.py tests/test_remediation_kb.py tests/test_cve_mapper.py`
+
+## Next / PENDING
+- Decide on the Kilo F821 one-liner (CI is red on 3.10-3.12 without it).
+- End-to-end scan against a live target still pending (from 2026-10-19):
+  `python athena.py -t <TARGET> -m full -o all -v`
+
+
+---
+
+# Athena Session (continued) - 2026-10-22, part 2: branding, training wording, Kilo lint
+
+Operator answers on this pass:
+1. "dalfox and nuclei leave them be... but if there is a way not to expose
+   my username fine - but the omega, nah, let it be athena."
+2. "remove [Kilo's lint] only if you have confirmed solely that they aren't
+   useful - and these fixes work for all new scans, both new targets, right?"
+
+## 1. Branding: purely Athena in everything the user reads
+- Report row fallback: `Omega vhost finding` -> `Athena vhost finding`;
+  type fallback `omega-finding` -> `athena-finding`;
+  `source=omega_*` -> `source=athena_*` (no consumer filters on the old prefix,
+  verified by grep).
+- Console / phase / settings strings: "Athena recon pack: N finding(s)",
+  "blocked by RoE", "skipped", "contributed N finding(s)", phase name
+  `athena recon pack`, header `ATHENA RECON SETTINGS REGISTRY`.
+- CLI: documented names are now `--no-recon-pack` and `--recon-tools`;
+  `--no-omega` / `--omega-tools` kept as aliases (dest unchanged) so old
+  invocations and docs still work. Help group reads "Athena recon pack".
+- Module docstrings "Athena Omega - ..." -> "Athena - ..." (12 modules),
+  README prose (modes table, phase-0 paragraph, gaps heading).
+- Internal identifiers left alone on purpose: `omega_recon()`,
+  `discovery_results['omega']`, `omega_tool` key, `test_omega_fusion.py`
+  (not user-visible; renaming would churn tests/docs for no user benefit).
+- Engine attribution KEPT per operator: nuclei / sqlmap / dalfox / wafw00f /
+  httpx still named in the tools table and evidence.
+
+## 2. Username never leaves the building
+- `modules/reporting.py`: `mask_paths()` + `mask_paths_deep()` collapse
+  `C:\Users\<name>`, `/home/<name>`, `/Users/<name>` to `~` (only the user
+  segment, path tail kept so the tool stays identifiable).
+- Applied at every export choke point: `generate_comprehensive_report`
+  (so HTML/JSON/CSV/SARIF/XML/PDF all inherit it), `export_to_json`,
+  `export_to_csv`, `export_to_sarif`, XML writer, `generate_pdf_report`,
+  plus console `binary:` / `templates:` lines.
+- Old artifacts re-cleaned in place: report_hiresphere/nacosogitech/ogitech
+  .html + fullscan.txt (Omega wording and `C:\Users\Hermes`).
+
+## 3. Training wording for remediation + compliance
+- `fix_steps()` splits every FIX_KB paragraph into a numbered checklist
+  (abbreviation-safe split: `e.g.` / `i.e.` / `etc.` / clause numbers /
+  IPs never break a step); `VERIFY_STEP_RE` / `is_verify_step()` mark the
+  final re-test sentence.
+- Report now renders: "Fix - do this in order: <ol>" + separate
+  **"Proof the fix worked: <re-test>"** line - the distinction that matters
+  when teaching. Same for the remediation section (`steps` field added to
+  each recommendation; `recommendation` kept for JSON/PDF consumers).
+- Compliance cards now carry `status_explained` (what the status word means)
+  and `in_plain_words` (a sentence a trainee can repeat to a client), and
+  next steps are explicitly "Step 1/2/3".
+- KB quality gate added as tests: every FIX_KB entry must split into >=2
+  steps, no stubs (unless it is the verify step), and MUST end with a
+  verification step. 5 entries failed that bar and were completed:
+  Authentication, Weak Password, Default Credentials, Session Fixation, JWT
+  (+ Session Management, Version Disclosure given real re-test sentences).
+
+## 4. Kilo's 12 remaining flake8 findings - REMOVED (operator word given)
+Each confirmed unused before deletion:
+- `modules/athena_agent_integration.py`: `import logging` (1 occurrence =
+  the import), `import time` (1), `typing.Set`/`Tuple` (1 = the import line;
+  the other "set" hits are prose in a docstring), `AI_PROVIDERS`,
+  `resolve_model`, `resolve_provider`, `FrameworkConfig` (1 each = their
+  import), `order = [...]` local (F841: only line in the file - it was a
+  first draft of the `ordered` list right below it, which IS used),
+  E501 line 521 (143 chars -> wrapped dict).
+- `modules/ai_integration.py`: E127 x4 continuation lines were 34 spaces
+  where the opening paren puts args at 33 - reindented to the visual indent.
+
+## Verification (2026-10-22, part 2)
+- Full suite: **1190 passed, 1 skipped** (13 new tests in
+  tests/test_remediation_kb.py: steps/proof split, path masking, Athena
+  branding, both flag spellings).
+- flake8 vs baseline: **no new findings, 10 baseline findings now fixed**
+  (the CI lint job goes green).
+- bandit vs baseline: 0 blocking (3 warning-only, all pre-existing).
+- Still uncommitted (GitHub suspension); commit pathspec-limited:
+  `git commit -m "..." -- athena.py README.md SESSION_STATE.md modules/reporting.py modules/ai_integration.py modules/athena_agent_integration.py modules/graph_lite.py modules/graphql_sec.py modules/hard_guardrail.py modules/js_recon.py modules/origin_discovery.py modules/recon_orchestrator.py modules/serialized_scan.py modules/settings_registry.py modules/subdomain_takeover.py modules/supply_chain_recon.py modules/tls_scan.py modules/vhost_sni.py tests/test_remediation_kb.py tests/test_cve_mapper.py tests/test_omega_fusion.py`
+  (`modules/logging_config.py` is NOT mine - keep it out; the report_*.html
+  and fullscan.txt artifacts are untracked/ignored - already cleaned in place).
+
+---
+
+# Athena Session - 2026-10-22, part 3 (verification engine - REAL PROOF)
+
+## Status: FEATURE BUILT AND VERIFIED - 1248 passed, 1 skipped, gates green, UNCOMMITTED
+
+The two latest live scans proved the gap: hiresphere.com.ng executed 12/57
+candidates, ALL inconclusive ("handler returned no proof"), every one of the
+210 findings carried `evidence: None` and every report card showed `proven: 0`
+- while the scanner itself had already measured the differentials (SSTI
+`{{7*7}}` -> 49, XPath 358 -> 22407 bytes, dir-listing markers=3, vhost vs
+controls) and thrown them away. nacosogitech died at the reachability gate
+(0 attempts). This session gave Athena a read-only verification pass so a
+detection becomes an evidenced proof - or honestly stays a lead.
+
+### 1. NEW `modules/verification/reverify.py` - `ReVerifier`
+- Recipe dispatch (`recipe_for`), cheapest first, all READ-ONLY
+  (GET/OPTIONS re-requests; payloads only replayed exactly as the scanner
+  already sent them - no payload execution, no state change):
+  - L1 self-evident: `observation` (DNS/SPF/MX/TLS/WAF/RDAP - the recorded
+    lookup IS the proof, NO request sent -> proof_kind `observation` /
+    report label OBSERVED).
+  - L1 re-check: `header_absence`, `marker_present`, `exposed_content`,
+    `allowed_method`, `origin_reflection`, `open_redirect` - re-fetch and
+    re-check the SAME condition, 1-3 requests each.
+  - L2 differential: `expression_evaluation` (SSTI `{{7*7}}`->49 vs a
+    control expression, `ast`-safe eval, arithmetic only),
+    `boolean_differential` (true-vs-false payload pair vs a noise floor),
+    `vhost_differential` (candidate Host vs two random control hosts).
+- Honesty rules baked in: no recipe + no handler => inconclusive ("a lead is
+  never promoted to proof by guessing"); live re-check result outranks stale
+  detection markers (static self-evident confirmation only when re-verify
+  didn't run or hit a network error); network errors recorded as
+  `verification.error`, never confirmed/disproved; 3-consecutive-error
+  circuit breaker so a host that goes dark mid-scan cannot spend
+  `timeout x findings` seconds.
+- Helpers: `_markers` (+`TYPE_MARKER_PRESETS`), `_declared_headers`
+  (+`KNOWN_HEADERS`/`HEADER_ALIASES`), `_safe_eval`, `_control_expression`,
+  `_recorded_payload`, `_injection_param`, `_with_payload`,
+  `_template_expression`; constants `OBSERVATION_KEYS`,
+  `DIRECTORY_LISTING_MARKERS`, `CONTENT_SIGNALS`.
+
+### 2. `modules/exploitation_runner.py` - wired in
+- `enable_reverify` param (default ON); `select_candidates` now takes EVERY
+  URL-bearing finding (closed SUPPORTED+SELF_EVIDENT lists dropped; URL-less
+  findings stay leads); `_attempt` order: handler first for covered types
+  with re-verify as fallback -> static self-evident -> timing/OOB -> re-verify
+  (re-verify FIRST for non-covered types); rv detail preferred in attempt
+  detail; `verification['recipe']`, `evidence_block['reverify']`; `close()`
+  releases the engine. Legacy tests keep `enable_reverify=False`.
+
+### 3. `athena.py` wiring
+- `_probe_once` + retrying `_quick_reachable(url, timeout, retries=3)`
+  (https->http scheme fallback, 1s pauses); pipeline passes
+  `known_reachable=True` (findings prove the host just answered) so the
+  exploit gate doesn't re-burn 10s x 6 on a live host.
+- `--no-verify` alias (dest `no_auto_exploit`, same as `--no-auto-exploit`).
+- Report proof line: `_proof_line`/`_proof_labels` on vuln cards ->
+  `Proof: RESPONSE|OBSERVED|TIMING|OOB / recipe (engine) - detail`;
+  attempts table Proof column labels observation as OBSERVED.
+- recon-pack findings carry `origin` (vhost Host-header re-probe).
+
+### 4. `modules/vulnerability_scanner.py` - evidence at source
+- Comment findings get `{'kind':'html_comment','markers':[text]}`;
+  missing-header findings get `{'kind':'response_headers','missing':[...]}`.
+- `modules/reporting.py`: confirmed_findings rows now carry `proof_kind`,
+  `verification_by`, `verification_recipe` for the Proof line.
+
+### 5. Tests + gates (2026-10-22)
+- NEW `tests/test_verification_edge.py` - 58 tests (recipe classification,
+  every HTTP recipe via aioresponses, observation, network-error flag,
+  circuit breaker, runner wiring incl. handler fallback + disabled-legacy,
+  coverage stats, `--no-verify`, reachability retries, `known_reachable`
+  bypass, report Proof line/OBSERVED label/proof fields).
+- Updated `tests/test_exploitation_runner.py` (selection now all URL-bearing,
+  runner helper disables reverify, run_auto_exploitation expects executed/1)
+  and `tests/test_false_positive_hardening.py` (one runner reverify off).
+- Full suite: **1248 passed, 1 skipped** (217s - the suite simply takes
+  ~3.5 min; the earlier "hang" was buffered output, not an error).
+- flake8: **no new findings, 10 baseline findings fixed** (two F811s I
+  introduced - `_proof_line` name reuse in athena.py, duplicate `PROOF_NONE`
+  in exploitation_runner.py - fixed first).
+- bandit: 0 blocking (new B307/B311/B105 etc. are warning-only; B307 is
+  `ast.literal_eval`-class advice on `reverify._safe_eval`, which uses a
+  whitelist `ast` walk, not eval of user strings).
+
+### 6. Docs
+- README new section "8. Verification & proof (`--no-verify` /
+  `--oob-domain`)" - L1/L2/L3 table, honesty rules, opt-out + OOB examples;
+  CLI reference rows for `--no-auto-exploit`/`--no-verify` and
+  `--oob-domain`/`--oob-wait`.
+
+## Next (when operator says)
+- Re-run the live scans (hiresphere, nacosogitech) and look for
+  `Proof: ...` lines instead of `proven: 0`.
+- Commit pathspec (add the new files to the previous list):
+  `git commit -m "..." -- athena.py README.md SESSION_STATE.md modules/reporting.py modules/ai_integration.py modules/athena_agent_integration.py modules/graph_lite.py modules/graphql_sec.py modules/hard_guardrail.py modules/js_recon.py modules/origin_discovery.py modules/recon_orchestrator.py modules/serialized_scan.py modules/settings_registry.py modules/subdomain_takeover.py modules/supply_chain_recon.py modules/tls_scan.py modules/vhost_sni.py modules/vulnerability_scanner.py modules/verification/reverify.py modules/exploitation_runner.py tests/test_remediation_kb.py tests/test_cve_mapper.py tests/test_omega_fusion.py tests/test_exploitation_runner.py tests/test_false_positive_hardening.py tests/test_verification_edge.py`
+  (`modules/logging_config.py` is NOT mine - keep it out.)

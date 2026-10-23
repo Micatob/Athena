@@ -421,7 +421,10 @@ class TestAttemptDetailAndReport:
         engagement = ad_hoc_engagement(
             [IN_SCOPE],
             techniques=[*AD_HOC_TECHNIQUES, Technique.EXPLOITATION.value])
-        runner = ExploitationRunner(engagement=engagement, delay=0)
+        # Re-verification off: this unit asserts the handler's own "no proof"
+        # wording, and the stubbed host is not mockable here.
+        runner = ExploitationRunner(engagement=engagement, delay=0,
+                                    enable_reverify=False)
         runner.module = SimpleNamespace(
             exploit_vulnerability=self._stub(None))
 
