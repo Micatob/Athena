@@ -536,3 +536,107 @@ class TestResolveHost:
                 disc.resolve_host('example.test', attempts=2))
 
         assert len(calls) == 2
+
+
+# =============================================================
+# Soft-404 / catch-all guards (2026-10-23 report review)
+# =============================================================
+
+
+class TestCatchallPanelFilter:
+    """A 200 panel whose body is byte-identical to a guaranteed-missing path
+    is the site's catch-all page, not a panel (the 2026-10-23 live report
+    listed 50 "panels" - /grafana/login, /kibana, ... - on a plain cPanel
+    host because every missing path served the same 7641-byte homepage).
+    """
+
+    def test_drops_200_panels_identical_to_the_baseline(self):
+        panels = [
+            {'url': 'https://x.test/cpanel', 'status': 200, 'body_sha256': 'aaa'},
+            {'url': 'https://x.test/whm', 'status': 302, 'body_sha256': ''},
+            {'url': 'https://x.test/real', 'status': 200, 'body_sha256': 'bbb'},
+        ]
+        kept = DiscoveryModule._drop_catchall_panels(panels, 'aaa')
+        assert [p['url'] for p in kept] == ['https://x.test/whm',
+                                            'https://x.test/real']
+
+    def test_without_a_readable_baseline_everything_is_kept(self):
+        panels = [{'url': 'https://x.test/cpanel', 'status': 200,
+                   'body_sha256': 'aaa'}]
+        assert DiscoveryModule._drop_catchall_panels(panels, '') == panels
+
+    def test_a_redirect_matching_the_baseline_is_still_kept(self):
+        panels = [{'url': 'https://x.test/whm', 'status': 302,
+                   'body_sha256': 'aaa'}]
+        assert DiscoveryModule._drop_catchall_panels(panels, 'aaa') == panels
+
+
+class TestTechnologyVersionGuards:
+    """JSON keys and HTML fragments are not product names: '"latitude":
+    6.5244' from a map config became a "technology" (confidence 3) in the
+    2026-10-23 live report because the version.txt line parser accepted a
+    quoted JSON key as a product name.
+    """
+
+    def test_quoted_json_key_line_yields_no_version(self):
+        _, ver = DiscoveryModule._extract_version_pattern('"latitude": 6.5244')
+        assert ver == ''
+
+    def test_unquoted_json_key_line_yields_no_version(self):
+        _, ver = DiscoveryModule._extract_version_pattern('latitude: 6.5244')
+        assert ver == ''
+
+    def test_html_fragment_line_yields_no_version(self):
+        _, ver = DiscoveryModule._extract_version_pattern('<span>1.2.3</span>')
+        assert ver == ''
+
+    def test_real_version_strings_still_parse(self):
+        assert DiscoveryModule._extract_version_pattern(
+            'Apache/2.4.49 (Ubuntu)')[1] == '2.4.49'
+        assert DiscoveryModule._extract_version_pattern('nginx 1.18.0')[1] == '1.18.0'
+
+
+class TestTechProbeCatchallGuard:
+    """version.txt/robots.txt/wp-json probes on a catch-all host answer with
+    the site root itself; fingerprinting that page invents technologies
+    (fake WordPress/PHP/Node from the expected_tech fallback and content
+    regexes).  Probes byte-identical to '/' are skipped.
+    """
+
+    @staticmethod
+    def _probe(bodies):
+        from aioresponses import aioresponses
+        d = DiscoveryModule()
+
+        async def run():
+            try:
+                with aioresponses() as m:
+                    for url, body in bodies.items():
+                        m.get(url, status=200, body=body, repeat=True)
+                    await d._probe_urls_for_tech('https://tech.test')
+            finally:
+                if getattr(d, '_session', None):
+                    await d._session.close()
+        asyncio.run(run())
+        return d
+
+    def test_catchall_version_txt_is_not_fingerprinted(self):
+        root = ('<!doctype html>\n<html><body>"latitude": 6.5244</body>'
+                '</html>')
+        d = self._probe({
+            'https://tech.test/': root,
+            'https://tech.test/version.txt': root,
+            'https://tech.test/package.json': root,
+            'https://tech.test/readme.html': root,
+        })
+        assert not any('latitude' in t for t in d.technologies)
+        assert 'WordPress' not in d.technologies
+        assert 'Node.js' not in d.technologies
+        assert 'PHP' not in d.technologies
+
+    def test_real_version_txt_is_still_fingerprinted(self):
+        d = self._probe({
+            'https://tech.test/': '<html>home</html>',
+            'https://tech.test/version.txt': 'MyApp 9.9.9',
+        })
+        assert 'MyApp 9.9.9' in d.technologies

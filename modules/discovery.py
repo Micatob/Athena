@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 import random
 import re
+import hashlib
 import json
 import struct
 from functools import partial
@@ -1008,6 +1009,13 @@ class DiscoveryModule:
         if m:
             name = m.group(1).strip()
             version = m.group(2).strip()
+            # Not a product name: a JSON key, quoted string or HTML fragment
+            # that crept in from a catch-all page (live report 2026-10-23:
+            # '"latitude": 6.5244' from a map config became a "technology").
+            # Callers only add a versioned tech when a version comes back,
+            # so an empty version here drops the artifact entirely.
+            if any(ch in name for ch in '"\'<>{}[]:;'):
+                return val, ''
             name_map = {
                 'apache': 'Apache', 'nginx': 'Nginx', 'microsoft-iis': 'IIS',
                 'openresty': 'OpenResty', 'cloudflare': 'Cloudflare',
@@ -1068,15 +1076,33 @@ class DiscoveryModule:
             '/composer.json': 'PHP',
             '/package.json': 'Node.js',
         }
+        root_body: Optional[str] = None
         for path, expected_tech in probes.items():
             url = f"{base}{path}"
             try:
                 async with (await self._get_session()).get(url, ssl=False, timeout=aiohttp.ClientTimeout(total=6)) as resp:
                     if resp.status >= 400:
                         continue
+                    probe_body = await resp.text(errors='replace')
+                    if path == '/':
+                        # '/' is first: remember the site root so later
+                        # probes can recognise a catch-all answering for a
+                        # missing path with the root page itself.
+                        root_body = probe_body
+                    elif probe_body and probe_body == root_body:
+                        # Soft-404/catch-all guard: fingerprinting the
+                        # homepage as version.txt/robots.txt/wp-json/...
+                        # invents technologies from page content (the
+                        # '"latitude": 6.5244' tech) and expected_tech
+                        # fallbacks (fake WordPress/PHP/Node) on hosts
+                        # where those files do not exist.
+                        self.logger.debug(
+                            "Skipping tech fingerprint of %s: catch-all "
+                            "served the site root verbatim", url)
+                        continue
                     await self._fingerprint_response(url, resp)
                     if expected_tech and expected_tech not in str(self.technologies):
-                        content = await resp.text()
+                        content = probe_body
                         if content and len(content) > 50:
                             self._add_tech(expected_tech)
             except Exception:
@@ -2420,6 +2446,37 @@ class DiscoveryModule:
 
         return discovered
 
+    @staticmethod
+    def _drop_catchall_panels(panels: List[Dict[str, Any]],
+                              baseline_sha: str) -> List[Dict[str, Any]]:
+        """Remove HTTP 200 panels whose body IS the soft-404 baseline.
+
+        A wildcard/catch-all answers every missing path with the same
+        page (the 2026-10-23 hiresphere report listed 50 "panels",
+        including /grafana/login and /kibana on a plain cPanel host,
+        because the site serves its 7641-byte homepage for everything).
+        Any 200 response byte-identical to a guaranteed-missing path is
+        that catch-all page, not a panel.  No baseline (or a redirecting
+        baseline) means nothing is provably catch-all, so nothing is
+        dropped - the filter never guesses.
+        """
+        if not baseline_sha:
+            return list(panels)
+        kept: List[Dict[str, Any]] = []
+        dropped = 0
+        for panel in panels:
+            if (isinstance(panel, dict) and panel.get('status') == 200
+                    and panel.get('body_sha256')
+                    and panel.get('body_sha256') == baseline_sha):
+                dropped += 1
+                continue
+            kept.append(panel)
+        if dropped:
+            cprint(f"  [*] Soft-404 filter: {dropped} path(s) returned the "
+                   f"site's catch-all page (identical to a random missing "
+                   f"path) - not real panels")
+        return kept
+
     async def discover_admin_panels(self, target: str) -> List[Dict[str, Any]]:
         """Discover admin panels, cPanel, webmail, and other high-value login targets."""
         discovered = []
@@ -2497,13 +2554,15 @@ class DiscoveryModule:
                                                timeout=aiohttp.ClientTimeout(total=5),
                                                allow_redirects=False) as resp:
                         if resp.status in (200, 301, 302, 303, 307, 308):
-                            content_len = len(await resp.text()) if resp.status == 200 else 0
+                            body_text = await resp.text() if resp.status == 200 else ''
                             location = resp.headers.get('Location', '')
                             return {
                                 'url': full_url,
                                 'status': resp.status,
                                 'redirect': location if resp.status in (301, 302, 303, 307, 308) else '',
-                                'content_length': content_len,
+                                'content_length': len(body_text),
+                                'body_sha256': hashlib.sha256(
+                                    body_text.encode('utf-8', 'replace')).hexdigest() if body_text else '',
                                 'type': 'admin_panel',
                                 'panel_type': self._classify_panel_type(path),
                                 'path': path,
@@ -2566,6 +2625,27 @@ class DiscoveryModule:
             except Exception:
                 continue
         discovered = _unique
+
+        # Soft-404 (catch-all) baseline: probe one guaranteed-missing path
+        # and drop every 200 panel whose body is byte-identical to it.
+        # A baseline we cannot read (error/redirect) keeps the list as-is.
+        _baseline_sha = ''
+        try:
+            _baseline_url = urljoin(
+                target, f"/athena-panel-baseline-{random.randrange(1 << 32):08x}")
+            async with (await self._get_session()).get(
+                    _baseline_url, ssl=False,
+                    timeout=aiohttp.ClientTimeout(total=5),
+                    allow_redirects=False) as _resp:
+                if _resp.status == 200:
+                    _baseline_body = await _resp.text()
+                    if _baseline_body:
+                        _baseline_sha = hashlib.sha256(
+                            _baseline_body.encode('utf-8', 'replace')).hexdigest()
+        except Exception:
+            _baseline_sha = ''
+        discovered = self._drop_catchall_panels(discovered, _baseline_sha)
+
         # Filter and prioritize - high-value targets first
         high_value = [d for d in discovered if d['panel_type'] in ('CPANEL', 'WHM', 'WEBMAIL', 'CPANEL_WEBMAIL')]
         medium_value = [d for d in discovered if d not in high_value]
