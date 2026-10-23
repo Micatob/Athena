@@ -29,11 +29,11 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `mock_env` | `def mock_env(monkeypatch: pytest.MonkeyPatch) -> None` | Set minimal env vars required by all tests Applied automatically (autouse=True) so every test starts with a clean, well-defined environment regardless of what the developer has in their local ``.env`` file |
-| `audit_log_path` | `def audit_log_path(tmp_path: Path) -> Path` | Return a temporary path for audit log files |
-| `clean_config` | `def clean_config()` | Reset FrameworkConfig class-level attributes to defaults after each test This prevents profile-mutation tests from leaking state into subsequent tests that depend on the balanced defaults |
-| `app_client` | `def app_client()` | Return a Flask test-client with API key injected into every request |
-| `api_headers` | `def api_headers() -> dict` | Return HTTP headers with a valid API key |
-| `bad_api_headers` | `def bad_api_headers() -> dict` | Return HTTP headers with an *invalid* API key |
-| `mock_auth_file` | `def mock_auth_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path` | Create a valid AETHELRED_AUTHORIZATION.txt and patch cwd to find it |
-| `event_loop` | `def event_loop()` | Single asyncio event loop shared across the whole test session |
+| `mock_env` | `def mock_env(monkeypatch: pytest.MonkeyPatch) -> None` | Set minimal env vars required by all tests. |
+| `audit_log_path` | `def audit_log_path(tmp_path: Path) -> Path` | Return a temporary path for audit log files. |
+| `clean_config` | `def clean_config()` | Reset FrameworkConfig class-level attributes to defaults after each test. |
+| `app_client` | `def app_client()` | Return a Flask test-client with API key injected into every request. |
+| `api_headers` | `def api_headers() -> dict` | Return HTTP headers with a valid API key. |
+| `bad_api_headers` | `def bad_api_headers() -> dict` | Return HTTP headers with an *invalid* API key. |
+| `mock_auth_file` | `def mock_auth_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path` | Create a valid AETHELRED_AUTHORIZATION.txt and patch cwd to find it. |
+| `event_loop` | `def event_loop()` | Single asyncio event loop shared across the whole test session. |

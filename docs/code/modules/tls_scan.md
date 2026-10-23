@@ -4,7 +4,7 @@
 
 # `modules/tls_scan.py`
 
-> Athena - TLS scan (Athena native, pure Python) Captures issuer/SAN/validity without extra deps. Never raises
+> Athena - TLS scan (Athena native, pure Python) Captures issuer/SAN/validity without extra deps. Never raises.
 
 | Stat | Value |
 |---|---|

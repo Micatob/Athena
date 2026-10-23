@@ -4,7 +4,7 @@
 
 # `tests/test_console.py`
 
-> Console colors: plain when piped, colored on a TTY, off with NO_COLOR
+> Console colors: plain when piped, colored on a TTY, off with NO_COLOR.
 
 | Stat | Value |
 |---|---|

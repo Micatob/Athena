@@ -25,7 +25,7 @@
 
 ### `AthenaAgentConfig` (line 106)
 
-Runtime configuration for Athena-style agent scanning
+Runtime configuration for Athena-style agent scanning.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -33,11 +33,11 @@ Runtime configuration for Athena-style agent scanning
 
 ### `AgentTask` (line 156)
 
-One unit of work delegated to an Athena-style child agent
+One unit of work delegated to an Athena-style child agent.
 
 ### `AgentCoordinationState` (line 174)
 
-Persisted coordinator state for resume support
+Persisted coordinator state for resume support.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -46,17 +46,17 @@ Persisted coordinator state for resume support
 
 ### `AthenaAgentEngine` (line 240)
 
-Athena-style agent orchestration for vulnerability scanning Delegates vulnerability families to specialist agents, each guided by Athena skill markdown. Manages budget, compaction, recovery, and resume
+Athena-style agent orchestration for vulnerability scanning.
 
 | Method | Signature | Summary |
 |---|---|---|
 | `save_state` | `def save_state(self) -> None` |  |
 | `load_state` | `def load_state(self, scan_id: str) -> bool` |  |
-| `run_scan` | `async def run_scan(self, target: str, urls: List[str], vuln_families: List[str], waf_info: Optional[Dict[str, Any]]=None, technologies: Optional[List[Dict[str, Any]]]=None, max_concurrent: int=3) -> Dict[str, Any]` | Run Athena-style agent scanning across vulnerability families Each family gets a specialist agent guided by Athena skills. Agents run concurrently (bounded by max_concurrent) and report assessments that Athena's ... |
+| `run_scan` | `async def run_scan(self, target: str, urls: List[str], vuln_families: List[str], waf_info: Optional[Dict[str, Any]]=None, technologies: Optional[List[Dict[str, Any]]]=None, max_concurrent: int=3) -> Dict[str, Any]` | Run Athena-style agent scanning across vulnerability families. |
 
 ### `AthenaThreatModel` (line 577)
 
-Persisted threat model per scan: save/amend/get
+Persisted threat model per scan: save/amend/get.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -66,7 +66,7 @@ Persisted threat model per scan: save/amend/get
 
 ### `AthenaAgentAdapter` (line 624)
 
-Adapter that plugs Athena agent scanning into Athena's run_vuln_scan flow Call from athena.py run_vuln_scan after deterministic scanning, or as a standalone phase when --agents is set
+Adapter that plugs Athena agent scanning into Athena's run_vuln_scan flow.
 
 | Method | Signature | Summary |
 |---|---|---|

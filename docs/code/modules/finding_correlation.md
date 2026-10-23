@@ -4,7 +4,7 @@
 
 # `modules/finding_correlation.py`
 
-> Athena Finding Correlation Module Cross-module finding correlation, deduplication, and relationship mapping
+> Athena Finding Correlation Module Cross-module finding correlation, deduplication, and relationship mapping.
 
 | Stat | Value |
 |---|---|
@@ -21,17 +21,17 @@
 
 **Bases:** `Enum`
 
-Types of correlation between findings
+Types of correlation between findings.
 
 ### `ImpactLevel` (line 36)
 
 **Bases:** `Enum`
 
-Impact levels for aggregated findings
+Impact levels for aggregated findings.
 
 ### `FindingRelationship` (line 46)
 
-A relationship between two findings
+A relationship between two findings.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -39,7 +39,7 @@ A relationship between two findings
 
 ### `CorrelationResult` (line 67)
 
-Result of a correlation operation
+Result of a correlation operation.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -47,18 +47,18 @@ Result of a correlation operation
 
 ### `FindingCorrelator` (line 91)
 
-Cross-module finding correlation engine Provides deterministic correlation with optional AI enhancement
+Cross-module finding correlation engine.
 
 | Method | Signature | Summary |
 |---|---|---|
-| `correlate` | `def correlate(self, findings: List[Dict[str, Any]], engagement_id: str='') -> CorrelationResult` | Perform deterministic correlation on findings Args: findings: List of finding dictionaries engagement_id: Optional engagement ID for filtering Returns: CorrelationResult with deduplication and relationship info |
-| `aggregate_impact` | `def aggregate_impact(self, findings: List[Dict[str, Any]]) -> Dict[str, Any]` | Aggregate impact across related findings |
-| `get_findings_by_severity` | `def get_findings_by_severity(self, findings: List[Dict[str, Any]], severity: str) -> List[Dict[str, Any]]` | Filter findings by severity |
-| `get_findings_by_asset` | `def get_findings_by_asset(self, findings: List[Dict[str, Any]], asset: str) -> List[Dict[str, Any]]` | Filter findings by affected asset |
-| `get_findings_by_module` | `def get_findings_by_module(self, findings: List[Dict[str, Any]], module: str) -> List[Dict[str, Any]]` | Filter findings by detection module |
+| `correlate` | `def correlate(self, findings: List[Dict[str, Any]], engagement_id: str='') -> CorrelationResult` | Perform deterministic correlation on findings. |
+| `aggregate_impact` | `def aggregate_impact(self, findings: List[Dict[str, Any]]) -> Dict[str, Any]` | Aggregate impact across related findings. |
+| `get_findings_by_severity` | `def get_findings_by_severity(self, findings: List[Dict[str, Any]], severity: str) -> List[Dict[str, Any]]` | Filter findings by severity. |
+| `get_findings_by_asset` | `def get_findings_by_asset(self, findings: List[Dict[str, Any]], asset: str) -> List[Dict[str, Any]]` | Filter findings by affected asset. |
+| `get_findings_by_module` | `def get_findings_by_module(self, findings: List[Dict[str, Any]], module: str) -> List[Dict[str, Any]]` | Filter findings by detection module. |
 
 ## Module functions
 
 | Function | Signature | Summary |
 |---|---|---|
-| `create_correlator` | `def create_correlator() -> FindingCorrelator` | Create a finding correlator instance |
+| `create_correlator` | `def create_correlator() -> FindingCorrelator` | Create a finding correlator instance. |

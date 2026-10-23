@@ -37,7 +37,7 @@
 
 ### `_FakeSession` (line 58)
 
-Only implements what the code paths under test touch
+Only implements what the code paths under test touch.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -51,7 +51,7 @@ Only implements what the code paths under test touch
 |---|---|---|
 | `test_only_requested_stages_run` | `def test_only_requested_stages_run(self, monkeypatch)` |  |
 | `test_default_runs_every_stage` | `def test_default_runs_every_stage(self, monkeypatch)` |  |
-| `test_skipping_a_stage_does_not_shift_other_results` | `def test_skipping_a_stage_does_not_shift_other_results(self, monkeypatch)` | The old index-based mapping (results[2], results[5], ...) broke the moment a stage was omitted |
+| `test_skipping_a_stage_does_not_shift_other_results` | `def test_skipping_a_stage_does_not_shift_other_results(self, monkeypatch)` | The old index-based mapping (results[2], results[5], ...) broke the moment a stage was omitted. |
 | `test_unknown_stage_is_ignored_not_fatal` | `def test_unknown_stage_is_ignored_not_fatal(self, monkeypatch)` |  |
 | `test_failed_stage_yields_default_not_crash` | `def test_failed_stage_yields_default_not_crash(self, monkeypatch)` |  |
 | `test_light_stages_exist_and_are_a_subset` | `def test_light_stages_exist_and_are_a_subset(self)` |  |

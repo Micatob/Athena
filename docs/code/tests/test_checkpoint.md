@@ -4,7 +4,7 @@
 
 # `tests/test_checkpoint.py`
 
-> Prompt A criterion 1: checkpoint save / crash / resume units Simulates a stage crash with mock counters: a resumed run must not re-run completed stages, and its report inputs must match a no-crash baseline
+> Prompt A criterion 1: checkpoint save / crash / resume units.
 
 | Stat | Value |
 |---|---|

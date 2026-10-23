@@ -4,7 +4,7 @@
 
 # `modules/js_recon.py`
 
-> Athena - JS recon (jsluice concept, pure Python, offline-safe) Fetches JS, extracts endpoints/secrets/sinks. Severity downgrades built-in: sink needs user-controlled source within 400 chars else low/info Never raises. ...
+> Athena - JS recon (jsluice concept, pure Python, offline-safe) Fetches JS, extracts endpoints/secrets/sinks. Severity downgrades built-in: sink needs user-controlled source within 400 chars else low/info. Never raises. ...
 
 | Stat | Value |
 |---|---|

@@ -4,7 +4,7 @@
 
 # `modules/roe.py`
 
-> RoE loader (thin wrapper over hard_guardrail.RoE)
+> RoE loader (thin wrapper over hard_guardrail.RoE).
 
 | Stat | Value |
 |---|---|

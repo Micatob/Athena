@@ -4,7 +4,7 @@
 
 # `modules/verification/timing.py`
 
-> Differential timing verification for time-based injection A single slow response proves nothing - real hosts answer in 1-25s under load.  A delay only counts as evidence when the *payload* responses are statistically ...
+> Differential timing verification for time-based injection.
 
 | Stat | Value |
 |---|---|
@@ -31,4 +31,4 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `verify_differential` | `async def verify_differential(fetch: Fetch, payload_for_sleep: Callable[[float], str], *, config: Optional[TimingConfig]=None, waf_verdict: str='', host: str='', block_tracker: Optional[MutableMapping[str, int]]=None) -> TimingResult` | Run the benign-vs-payload differential and return a verdict ``payload_for_sleep`` builds the injected value for a requested sleep (e.g. ``lambda s: f"' AND SLEEP({s:g})-- -"``). ``block_tracker`` is a caller-owned ... |
+| `verify_differential` | `async def verify_differential(fetch: Fetch, payload_for_sleep: Callable[[float], str], *, config: Optional[TimingConfig]=None, waf_verdict: str='', host: str='', block_tracker: Optional[MutableMapping[str, int]]=None) -> TimingResult` | Run the benign-vs-payload differential and return a verdict. |

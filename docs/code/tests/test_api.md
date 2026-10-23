@@ -30,7 +30,7 @@
 | `test_health_includes_version` | `def test_health_includes_version(self, client, auth)` |  |
 | `test_health_includes_safe_mode` | `def test_health_includes_safe_mode(self, client, auth)` |  |
 | `test_health_includes_active_scans` | `def test_health_includes_active_scans(self, client, auth)` |  |
-| `test_health_no_auth_required` | `def test_health_no_auth_required(self, client, no_auth)` | Health endpoint is public (no API key needed) |
+| `test_health_no_auth_required` | `def test_health_no_auth_required(self, client, no_auth)` | Health endpoint is public (no API key needed). |
 
 ### `TestMetricsEndpoint` (line 140)
 
@@ -97,7 +97,7 @@
 
 ### `TestSecurityHeaders` (line 371)
 
-All responses must include mandatory security headers
+All responses must include mandatory security headers.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -109,9 +109,9 @@ All responses must include mandatory security headers
 
 | Function | Signature | Summary |
 |---|---|---|
-| `flask_app` | `def flask_app()` | Build a Flask test app without binding to a port |
+| `flask_app` | `def flask_app()` | Build a Flask test app without binding to a port. |
 | `client` | `def client(flask_app)` |  |
-| `auth` | `def auth(monkeypatch)` | Sets ATHENA_API_KEY for the duration of a single test |
+| `auth` | `def auth(monkeypatch)` | Sets ATHENA_API_KEY for the duration of a single test. |
 | `no_auth` | `def no_auth()` |  |
 | `bad_auth` | `def bad_auth()` |  |
-| `resp_json` | `def resp_json(resp) -> dict` | Parse response JSON with a helpful error message on failure |
+| `resp_json` | `def resp_json(resp) -> dict` | Parse response JSON with a helpful error message on failure. |

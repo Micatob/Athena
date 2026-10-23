@@ -4,7 +4,7 @@
 
 # `modules/recon_orchestrator.py`
 
-> Athena - Recon Orchestrator (Athena native fan-out/fan-in) Runs independent recon tools concurrently, converges, merges into graph_lite Every tool: timeout + never-raise + structured status. Missing dep = skip line
+> Athena - Recon Orchestrator (Athena native fan-out/fan-in) Runs independent recon tools concurrently, converges, merges into graph_lite. Every tool: timeout + never-raise + structured status. Missing dep = skip line.
 
 | Stat | Value |
 |---|---|
@@ -19,4 +19,4 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `omega_recon` | `async def omega_recon(target: str, discovery_results: Dict[str, Any]=None, enabled: List[str]=None, wordlist: List[str]=None) -> Dict[str, Any]` | Run the Athena recon pack. Returns {tools, findings, graph_stats, duration_s} |
+| `omega_recon` | `async def omega_recon(target: str, discovery_results: Dict[str, Any]=None, enabled: List[str]=None, wordlist: List[str]=None) -> Dict[str, Any]` | Run the Athena recon pack. Returns {tools, findings, graph_stats, duration_s}. |

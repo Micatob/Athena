@@ -41,5 +41,5 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `load_path_wordlist` | `def load_path_wordlist() -> List[str]` | Paths from the shipped wordlist file (``common_files.txt``), else [] Resolves ``FrameworkConfig.DEFAULT_WORDLIST`` (env ``DEFAULT_WORDLIST``) against the repo root. Blank lines and ``#`` comments are skipped Never ... |
-| `active_paths` | `def active_paths() -> List[str]` | Wordlist paths when shipped, else the built-in ``HIDDEN_PATHS`` |
+| `load_path_wordlist` | `def load_path_wordlist() -> List[str]` | Paths from the shipped wordlist file (``common_files.txt``), else []. |
+| `active_paths` | `def active_paths() -> List[str]` | Wordlist paths when shipped, else the built-in ``HIDDEN_PATHS``. |

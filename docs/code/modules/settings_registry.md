@@ -4,7 +4,7 @@
 
 # `modules/settings_registry.py`
 
-> Athena - Settings Registry (Athena native tunables) Single description of every tunable: key, type, default, bounds, stealth cap Derived lists (rate caps, timeouts) are queries over it, never hand-aligned Wraps ...
+> Athena - Settings Registry (Athena native tunables) Single description of every tunable: key, type, default, bounds, stealth cap. Derived lists (rate caps, timeouts) are queries over it, never hand-aligned. Wraps ...
 
 | Stat | Value |
 |---|---|

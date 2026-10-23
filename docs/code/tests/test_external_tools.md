@@ -4,7 +4,7 @@
 
 # `tests/test_external_tools.py`
 
-> Tests for sqlmap/dalfox/wafw00f/httpx adapters + CISA KEV enrichment Everything runs against fakes: no binary is executed and no network is touched.  The contract under test is the same as the nuclei adapter clean ...
+> Tests for sqlmap/dalfox/wafw00f/httpx adapters + CISA KEV enrichment.
 
 | Stat | Value |
 |---|---|
@@ -59,10 +59,10 @@
 | `test_kev_annotate_flags_matching_cves` | `def test_kev_annotate_flags_matching_cves()` |  |
 | `test_kev_offline_returns_empty_catalog` | `def test_kev_offline_returns_empty_catalog(monkeypatch, tmp_path)` |  |
 | `test_extended_tools_skip_fanout_when_target_unreachable` | `def test_extended_tools_skip_fanout_when_target_unreachable(monkeypatch, capsys)` |  |
-| `test_dalfox_skips_host_after_timeout` | `def test_dalfox_skips_host_after_timeout(monkeypatch, capsys)` | One tarpit host burns a single timeout, not one per URL |
-| `test_dalfox_console_stays_compact_on_mixed_outcomes` | `def test_dalfox_console_stays_compact_on_mixed_outcomes(monkeypatch, capsys)` | Nine probes print a handful of lines; the report keeps all nine |
+| `test_dalfox_skips_host_after_timeout` | `def test_dalfox_skips_host_after_timeout(monkeypatch, capsys)` | One tarpit host burns a single timeout, not one per URL. |
+| `test_dalfox_console_stays_compact_on_mixed_outcomes` | `def test_dalfox_console_stays_compact_on_mixed_outcomes(monkeypatch, capsys)` | Nine probes print a handful of lines; the report keeps all nine. |
 | `test_sqlmap_prefers_direct_entry_over_cmd_shim` | `def test_sqlmap_prefers_direct_entry_over_cmd_shim(monkeypatch)` |  |
 | `test_sqlmap_stdout_launch_marker_is_unavailable` | `def test_sqlmap_stdout_launch_marker_is_unavailable(monkeypatch)` |  |
 | `test_launch_markers_shared_across_tools` | `def test_launch_markers_shared_across_tools(monkeypatch)` |  |
 | `test_timeout_notices_are_info_tone_not_alarm` | `def test_timeout_notices_are_info_tone_not_alarm()` |  |
-| `test_dalfox_circuit_breaker_after_two_timeouts` | `def test_dalfox_circuit_breaker_after_two_timeouts(monkeypatch, capsys)` | Two timeouts anywhere stop the rest of the fan-out (recorded) |
+| `test_dalfox_circuit_breaker_after_two_timeouts` | `def test_dalfox_circuit_breaker_after_two_timeouts(monkeypatch, capsys)` | Two timeouts anywhere stop the rest of the fan-out (recorded). |

@@ -4,7 +4,7 @@
 
 # `tests/test_scan_store.py`
 
-> Prompt C: SQLite history + durable queue units (tmp DB, no server)
+> Prompt C: SQLite history + durable queue units (tmp DB, no server).
 
 | Stat | Value |
 |---|---|

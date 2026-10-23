@@ -55,8 +55,8 @@
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_prompts_contain_new_keys` | `def test_prompts_contain_new_keys(self)` | Verify new prompt templates are registered |
-| `test_prompts_have_no_minor` | `def test_prompts_have_no_minor(self)` | 'minor' may only appear to forbid its use, never to classify a finding |
+| `test_prompts_contain_new_keys` | `def test_prompts_contain_new_keys(self)` | Verify new prompt templates are registered. |
+| `test_prompts_have_no_minor` | `def test_prompts_have_no_minor(self)` | 'minor' may only appear to forbid its use, never to classify a finding. |
 | `test_validate_hidden_assets_returns_empty_when_disabled` | `async def test_validate_hidden_assets_returns_empty_when_disabled(self)` |  |
 | `test_validate_post_exploitation_returns_empty_when_disabled` | `async def test_validate_post_exploitation_returns_empty_when_disabled(self)` |  |
 | `test_analyze_misconfigurations_returns_empty_when_disabled` | `async def test_analyze_misconfigurations_returns_empty_when_disabled(self)` |  |

@@ -24,6 +24,6 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `is_error_page` | `def is_error_page(status: Optional[int], body: str='') -> bool` | True when ``status``/``body`` is a server error page, not content ``404`` is deliberately *not* an error page: "the resource does not exist" is a usable answer. ``None`` (request failed) counts as one so callers fall ... |
+| `is_error_page` | `def is_error_page(status: Optional[int], body: str='') -> bool` | True when ``status``/``body`` is a server error page, not content. |
 | `make_request` | `async def make_request(session: aiohttp.ClientSession, method: str, url: str, *, host_failure_count: Dict[str, int], max_host_failures: int=5, rate_limiter: asyncio.Semaphore, stealth_mode: bool=False, stealth_engine=None, evasion_engine: Optional[EvasionEngine]=None, logger: Optional[logging.Logger]=None, proxy: Optional[str]=None, **kwargs) -> Optional[aiohttp.ClientResponse]` |  |
 | `create_stealth_session` | `async def create_stealth_session(evasion_config: Optional[EvasionConfig]=None, proxy_url: Optional[str]=None, max_connections: int=100, timeout: int=30) -> aiohttp.ClientSession` |  |

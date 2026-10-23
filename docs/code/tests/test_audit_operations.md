@@ -73,5 +73,5 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `audit` | `def audit(tmp_path)` | AuditLogger writing to a temp file, with handlers cleaned up |
+| `audit` | `def audit(tmp_path)` | AuditLogger writing to a temp file, with handlers cleaned up. |
 | `engagement` | `def engagement() -> Engagement` |  |

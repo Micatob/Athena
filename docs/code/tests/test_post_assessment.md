@@ -29,7 +29,7 @@
 
 ### `FakeTarget` (line 35)
 
-Simulates a compromised Linux host with canned command output
+Simulates a compromised Linux host with canned command output.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -37,7 +37,7 @@ Simulates a compromised Linux host with canned command output
 
 ### `_FakeTransport` (line 116)
 
-Minimal transport adapter so PostSession.exec() reaches FakeTarget
+Minimal transport adapter so PostSession.exec() reaches FakeTarget.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -79,7 +79,7 @@ Minimal transport adapter so PostSession.exec() reaches FakeTarget
 | Method | Signature | Summary |
 |---|---|---|
 | `test_assess_session_all_modules` | `async def test_assess_session_all_modules(self, fake_target, engagement, tmp_path)` |  |
-| `test_failed_module_recovery` | `async def test_failed_module_recovery(self, fake_target, engagement, tmp_path)` | One broken module must not destroy the engagement assessment |
+| `test_failed_module_recovery` | `async def test_failed_module_recovery(self, fake_target, engagement, tmp_path)` | One broken module must not destroy the engagement assessment. |
 | `test_assess_session_denied_out_of_scope` | `async def test_assess_session_denied_out_of_scope(self, fake_target, tmp_path)` |  |
 
 ### `TestOrchestrator` (line 363)

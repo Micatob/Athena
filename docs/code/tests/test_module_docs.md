@@ -4,7 +4,7 @@
 
 # `tests/test_module_docs.py`
 
-> Generated code-map documentation (docs/code/) must always match the source These tests are the local twin of the CI ``--check`` gate: if someone edits a ``.py`` file (or deletes one) without running ...
+> Generated code-map documentation (docs/code/) must always match the source.
 
 | Stat | Value |
 |---|---|
@@ -25,8 +25,8 @@
 |---|---|---|
 | `test_source_discovery_finds_the_real_tree` | `def test_source_discovery_finds_the_real_tree()` |  |
 | `test_every_source_file_has_a_generated_doc` | `def test_every_source_file_has_a_generated_doc()` |  |
-| `test_generated_docs_match_the_source_exactly` | `def test_generated_docs_match_the_source_exactly()` | The drift gate: committed markdown == freshly rendered markdown |
-| `test_no_orphaned_docs` | `def test_no_orphaned_docs()` | A deleted source file must not leave a ghost document behind |
+| `test_generated_docs_match_the_source_exactly` | `def test_generated_docs_match_the_source_exactly()` | The drift gate: committed markdown == freshly rendered markdown. |
+| `test_no_orphaned_docs` | `def test_no_orphaned_docs()` | A deleted source file must not leave a ghost document behind. |
 | `test_index_links_every_source_file` | `def test_index_links_every_source_file()` |  |
 | `test_check_mode_reports_clean` | `def test_check_mode_reports_clean()` |  |
 | `test_signature_places_return_annotation_outside_the_parens` | `def test_signature_places_return_annotation_outside_the_parens()` |  |

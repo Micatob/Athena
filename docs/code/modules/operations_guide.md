@@ -20,6 +20,6 @@
 | Function | Signature | Summary |
 |---|---|---|
 | `print_section` | `def print_section(section_id: str, section: dict) -> None` |  |
-| `show_guide` | `def show_guide(section: Optional[str]=None) -> None` | Display the operations guide. If section is None, show menu |
-| `generate_guide_json` | `def generate_guide_json(output_file: str='athena_operations_guide.json') -> str` | Export the full guide as a JSON file |
+| `show_guide` | `def show_guide(section: Optional[str]=None) -> None` | Display the operations guide. If section is None, show menu. |
+| `generate_guide_json` | `def generate_guide_json(output_file: str='athena_operations_guide.json') -> str` | Export the full guide as a JSON file. |
 | `main` | `def main()` |  |

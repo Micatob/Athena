@@ -24,11 +24,11 @@
 
 ### `TestScannerInit` (line 50)
 
-VulnerabilityScanner.__init__() must set up all required attributes
+VulnerabilityScanner.__init__() must set up all required attributes.
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_rate_limiter_is_initialised` | `def test_rate_limiter_is_initialised(self)` | Regression test for the AttributeError caused by missing rate_limiter |
+| `test_rate_limiter_is_initialised` | `def test_rate_limiter_is_initialised(self)` | Regression test for the AttributeError caused by missing rate_limiter. |
 | `test_host_failure_count_starts_empty` | `def test_host_failure_count_starts_empty(self)` |  |
 | `test_max_host_failures_positive` | `def test_max_host_failures_positive(self)` |  |
 | `test_scanned_endpoints_starts_empty` | `def test_scanned_endpoints_starts_empty(self)` |  |
@@ -37,17 +37,17 @@ VulnerabilityScanner.__init__() must set up all required attributes
 
 ### `TestCircuitBreaker` (line 90)
 
-Circuit breaker must block requests after max failures and reset on success
+Circuit breaker must block requests after max failures and reset on success.
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_circuit_breaker_blocks_after_max_failures` | `async def test_circuit_breaker_blocks_after_max_failures(self)` |  |
-| `test_circuit_breaker_trips_incrementally` | `async def test_circuit_breaker_trips_incrementally(self)` | Each failed request must increment the failure counter |
+| `test_circuit_breaker_trips_incrementally` | `async def test_circuit_breaker_trips_incrementally(self)` | Each failed request must increment the failure counter. |
 | `test_circuit_breaker_resets_on_200` | `async def test_circuit_breaker_resets_on_200(self)` |  |
 
 ### `TestSQLInjectionDetection` (line 149)
 
-test_sql_injection_aggressive() must surface error-based SQL injection findings
+test_sql_injection_aggressive() must surface error-based SQL injection findings.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -56,7 +56,7 @@ test_sql_injection_aggressive() must surface error-based SQL injection findings
 
 ### `TestXSSDetection` (line 212)
 
-test_xss_aggressive() must detect reflected payloads
+test_xss_aggressive() must detect reflected payloads.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -64,7 +64,7 @@ test_xss_aggressive() must detect reflected payloads
 
 ### `TestSecurityHeaders` (line 253)
 
-Missing security headers must produce a MEDIUM finding
+Missing security headers must produce a MEDIUM finding.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -72,7 +72,7 @@ Missing security headers must produce a MEDIUM finding
 
 ### `TestSensitiveInfoDisclosure` (line 281)
 
-Sensitive strings in response body must produce a CRITICAL finding
+Sensitive strings in response body must produce a CRITICAL finding.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -80,7 +80,7 @@ Sensitive strings in response body must produce a CRITICAL finding
 
 ### `TestPathTraversalScanning` (line 308)
 
-test_path_traversal_base() must catch /etc/passwd via traversal payloads
+test_path_traversal_base() must catch /etc/passwd via traversal payloads.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -88,7 +88,7 @@ test_path_traversal_base() must catch /etc/passwd via traversal payloads
 
 ### `TestScanAll` (line 337)
 
-scan_all() must not scan the same URL twice
+scan_all() must not scan the same URL twice.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -96,7 +96,7 @@ scan_all() must not scan the same URL twice
 
 ### `TestScanUrlAlias` (line 379)
 
-scan_url() is a public alias for scan_single_url()
+scan_url() is a public alias for scan_single_url().
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -104,7 +104,7 @@ scan_url() is a public alias for scan_single_url()
 
 ### `TestExpandUrls` (line 402)
 
-_expand_urls() must add common sensitive endpoints
+_expand_urls() must add common sensitive endpoints.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -113,7 +113,7 @@ _expand_urls() must add common sensitive endpoints
 
 ### `TestScannerClose` (line 425)
 
-close() must be idempotent
+close() must be idempotent.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -121,7 +121,7 @@ close() must be idempotent
 
 ### `TestSSTI` (line 440)
 
-test_ssti() must detect template expression reflection
+test_ssti() must detect template expression reflection.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -130,7 +130,7 @@ test_ssti() must detect template expression reflection
 
 ### `TestNoSQLInjection` (line 488)
 
-test_nosql_injection() must check for timing-based NoSQL injection
+test_nosql_injection() must check for timing-based NoSQL injection.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -138,7 +138,7 @@ test_nosql_injection() must check for timing-based NoSQL injection
 
 ### `TestLDAPInjection` (line 514)
 
-test_ldap_injection() must flag LDAP filter manipulation
+test_ldap_injection() must flag LDAP filter manipulation.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -148,7 +148,7 @@ test_ldap_injection() must flag LDAP filter manipulation
 
 ### `TestXPathInjection` (line 582)
 
-test_xpath_injection() must detect XPath boolean bypasses
+test_xpath_injection() must detect XPath boolean bypasses.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -157,7 +157,7 @@ test_xpath_injection() must detect XPath boolean bypasses
 
 ### `TestOpenRedirect` (line 629)
 
-test_open_redirect() must detect redirect to external domains
+test_open_redirect() must detect redirect to external domains.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -166,7 +166,7 @@ test_open_redirect() must detect redirect to external domains
 
 ### `TestCRLFInjection` (line 685)
 
-test_crlf_injection() must detect injected response headers
+test_crlf_injection() must detect injected response headers.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -175,7 +175,7 @@ test_crlf_injection() must detect injected response headers
 
 ### `TestCORSMisconfiguration` (line 733)
 
-test_cors_misconfiguration() must flag permissive CORS policies
+test_cors_misconfiguration() must flag permissive CORS policies.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -185,7 +185,7 @@ test_cors_misconfiguration() must flag permissive CORS policies
 
 ### `TestJWTVulnerabilities` (line 803)
 
-test_jwt_vulnerabilities() must find exposed JWT tokens
+test_jwt_vulnerabilities() must find exposed JWT tokens.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -195,7 +195,7 @@ test_jwt_vulnerabilities() must find exposed JWT tokens
 
 ### `TestCookieSecurity` (line 867)
 
-test_cookie_security() must flag missing Secure/HttpOnly/SameSite flags
+test_cookie_security() must flag missing Secure/HttpOnly/SameSite flags.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -205,7 +205,7 @@ test_cookie_security() must flag missing Secure/HttpOnly/SameSite flags
 
 ### `TestGraphQLIntrospection` (line 933)
 
-test_graphql_introspection() must detect enabled introspection
+test_graphql_introspection() must detect enabled introspection.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -214,7 +214,7 @@ test_graphql_introspection() must detect enabled introspection
 
 ### `TestPrototypePollution` (line 979)
 
-test_prototype_pollution() must detect vulnerable libraries
+test_prototype_pollution() must detect vulnerable libraries.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -223,7 +223,7 @@ test_prototype_pollution() must detect vulnerable libraries
 
 ### `TestHostHeaderInjection` (line 1024)
 
-test_host_header_injection() must detect reflected Host header
+test_host_header_injection() must detect reflected Host header.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -232,7 +232,7 @@ test_host_header_injection() must detect reflected Host header
 
 ### `TestHTTPMethodFuzzing` (line 1076)
 
-test_http_method_fuzzing() must detect dangerous methods
+test_http_method_fuzzing() must detect dangerous methods.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -241,7 +241,7 @@ test_http_method_fuzzing() must detect dangerous methods
 
 ### `TestCachePoisoning` (line 1141)
 
-test_cache_poisoning() must detect reflected unkeyed headers
+test_cache_poisoning() must detect reflected unkeyed headers.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -250,7 +250,7 @@ test_cache_poisoning() must detect reflected unkeyed headers
 
 ### `TestParameterPollution` (line 1195)
 
-test_parameter_pollution() must detect duplicate param handling
+test_parameter_pollution() must detect duplicate param handling.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -260,7 +260,7 @@ test_parameter_pollution() must detect duplicate param handling
 
 ### `TestSubdomainTakeover` (line 1253)
 
-test_subdomain_takeover() must detect CNAME-based takeover indicators
+test_subdomain_takeover() must detect CNAME-based takeover indicators.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -270,7 +270,7 @@ test_subdomain_takeover() must detect CNAME-based takeover indicators
 
 ### `TestHTTPRequestSmuggling` (line 1302)
 
-test_http_request_smuggling() must attempt raw connection tests
+test_http_request_smuggling() must attempt raw connection tests.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -280,4 +280,4 @@ test_http_request_smuggling() must attempt raw connection tests
 
 | Function | Signature | Summary |
 |---|---|---|
-| `make_scanner` | `def make_scanner(stealth_mode: bool=False) -> VulnerabilityScanner` | Construct a VulnerabilityScanner with stealth disabled for test speed |
+| `make_scanner` | `def make_scanner(stealth_mode: bool=False) -> VulnerabilityScanner` | Construct a VulnerabilityScanner with stealth disabled for test speed. |

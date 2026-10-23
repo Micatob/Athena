@@ -25,7 +25,7 @@
 
 **Bases:** `Exception`
 
-Error with a stable code so callers can react without parsing text
+Error with a stable code so callers can react without parsing text.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -33,7 +33,7 @@ Error with a stable code so callers can react without parsing text
 
 ### `StageSpec` (line 89)
 
-Definition of one pipeline stage
+Definition of one pipeline stage.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -41,7 +41,7 @@ Definition of one pipeline stage
 
 ### `StageResult` (line 202)
 
-Structured outcome of one stage execution
+Structured outcome of one stage execution.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -49,14 +49,14 @@ Structured outcome of one stage execution
 
 ### `PipelineOrchestrator` (line 224)
 
-Runs pipeline stages with isolation, timeout and cancellation
+Runs pipeline stages with isolation, timeout and cancellation.
 
 | Method | Signature | Summary |
 |---|---|---|
 | `cancel` | `def cancel(self, reason: str='operator cancelled') -> None` |  |
 | `cancelled` *(property)* | `def cancelled(self) -> bool` |  |
-| `run_stage` | `async def run_stage(self, stage_key: str, runner: StageRunner, timeout_seconds: Optional[float]=None, requires_authorization: bool=False, in_scope: Optional[bool]=None) -> StageResult` | Execute one stage independently and capture its structured result A stage can be run alone (``run_stage``) or as part of the pipeline (``run_pipeline``). ``in_scope=False`` blocks it with ``BLOCKED_BY_SCOPE``; ... |
-| `run_pipeline` | `async def run_pipeline(self, runners: Dict[str, StageRunner], stages: Optional[List[str]]=None) -> Dict[str, StageResult]` | Run the pipeline in canonical order with failure isolation A failed stage never aborts the pipeline: unrelated stages still run Stages whose required artifacts are missing become ``BLOCKED_BY_POLICY`` |
+| `run_stage` | `async def run_stage(self, stage_key: str, runner: StageRunner, timeout_seconds: Optional[float]=None, requires_authorization: bool=False, in_scope: Optional[bool]=None) -> StageResult` | Execute one stage independently and capture its structured result. |
+| `run_pipeline` | `async def run_pipeline(self, runners: Dict[str, StageRunner], stages: Optional[List[str]]=None) -> Dict[str, StageResult]` | Run the pipeline in canonical order with failure isolation. |
 | `report` | `def report(self) -> Dict[str, Any]` |  |
 | `get_stage` | `def get_stage(self, stage_key: str) -> Optional[StageResult]` |  |
 
@@ -64,4 +64,4 @@ Runs pipeline stages with isolation, timeout and cancellation
 
 | Function | Signature | Summary |
 |---|---|---|
-| `stage_list` | `def stage_list() -> List[Dict[str, Any]]` | Public registry view (for CLI/API stage enumeration) |
+| `stage_list` | `def stage_list() -> List[Dict[str, Any]]` | Public registry view (for CLI/API stage enumeration). |

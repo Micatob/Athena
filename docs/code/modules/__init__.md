@@ -4,7 +4,7 @@
 
 # `modules/__init__.py`
 
-> Athena Security Suite - core framework modules
+> Athena Security Suite - core framework modules.
 
 | Stat | Value |
 |---|---|

@@ -24,7 +24,7 @@
 
 ### `TestAuditLogger` (line 62)
 
-AuditLogger must write well-formed JSON compliance events
+AuditLogger must write well-formed JSON compliance events.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -42,7 +42,7 @@ AuditLogger must write well-formed JSON compliance events
 
 ### `TestSilentProbeFilter` (line 190)
 
-SilentProbeFilter must suppress expected network noise at ERROR level
+SilentProbeFilter must suppress expected network noise at ERROR level.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -55,7 +55,7 @@ SilentProbeFilter must suppress expected network noise at ERROR level
 
 ### `TestColoredFormatter` (line 237)
 
-ColoredFormatter must inject ANSI codes into the levelname field
+ColoredFormatter must inject ANSI codes into the levelname field.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -64,7 +64,7 @@ ColoredFormatter must inject ANSI codes into the levelname field
 
 ### `TestPayloadManager` (line 267)
 
-PayloadManager must provide correct payload retrieval and management
+PayloadManager must provide correct payload retrieval and management.
 
 | Method | Signature | Summary |
 |---|---|---|

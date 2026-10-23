@@ -37,11 +37,11 @@
 | `test_print_ai_degraded_passes_breakdown` | `def test_print_ai_degraded_passes_breakdown(self, capsys)` |  |
 | `test_degraded_notice_printed_for_failed_analysis` | `def test_degraded_notice_printed_for_failed_analysis(self, capsys)` |  |
 | `test_no_notice_without_failures` | `def test_no_notice_without_failures(self, capsys)` |  |
-| `test_run_ai_analysis_surfaces_failures_from_any_engine` | `async def test_run_ai_analysis_surfaces_failures_from_any_engine(self, monkeypatch)` | The pass that fails may be a per-provider triage engine, not the main analysis engine - the notice must still fire |
+| `test_run_ai_analysis_surfaces_failures_from_any_engine` | `async def test_run_ai_analysis_surfaces_failures_from_any_engine(self, monkeypatch)` | The pass that fails may be a per-provider triage engine, not the main analysis engine - the notice must still fire. |
 
 ### `TestTerminalHidesFalsePositives` (line 148)
 
-Operator rule: no FP rows in the terminal, from any source
+Operator rule: no FP rows in the terminal, from any source.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -54,11 +54,11 @@ Operator rule: no FP rows in the terminal, from any source
 | `test_failed_call_is_counted` | `async def test_failed_call_is_counted(self, monkeypatch)` |  |
 | `test_successful_call_does_not_count` | `async def test_successful_call_does_not_count(self, monkeypatch)` |  |
 | `test_failures_accumulate_across_calls` | `async def test_failures_accumulate_across_calls(self, monkeypatch)` |  |
-| `test_failures_from_other_engines_are_counted` | `async def test_failures_from_other_engines_are_counted(self, monkeypatch)` | ensemble_triage builds one engine per provider - the CLI notice must see their failures too, not just the main analysis engine's |
+| `test_failures_from_other_engines_are_counted` | `async def test_failures_from_other_engines_are_counted(self, monkeypatch)` | ensemble_triage builds one engine per provider - the CLI notice must see their failures too, not just the main analysis engine's. |
 
 ### `TestModelScoping` (line 284)
 
-ATHENA_AI_MODEL is provider-specific; sending a Groq model id to the Gemini endpoint 404s and used to disable every failover attempt
+ATHENA_AI_MODEL is provider-specific; sending a Groq model id to the Gemini endpoint 404s and used to disable every failover attempt.
 
 | Method | Signature | Summary |
 |---|---|---|

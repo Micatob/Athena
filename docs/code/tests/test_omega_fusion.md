@@ -4,7 +4,7 @@
 
 # `tests/test_omega_fusion.py`
 
-> Athena recon-pack fusion - no-degradation + power tests
+> Athena recon-pack fusion - no-degradation + power tests.
 
 | Stat | Value |
 |---|---|

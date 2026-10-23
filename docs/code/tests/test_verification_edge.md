@@ -4,7 +4,7 @@
 
 # `tests/test_verification_edge.py`
 
-> Verification edge: evidence re-verification (L1/L2) + reachability fixes Covers: * recipe classification: observation vs HTTP recipes vs no-recipe * marker / header / exposure re-reads confirm - and de-confirm - live * ...
+> Verification edge: evidence re-verification (L1/L2) + reachability fixes.
 
 | Stat | Value |
 |---|---|
@@ -140,4 +140,4 @@ A response byte-identical to the site root is the catch-all/soft-404 page - mark
 | Function | Signature | Summary |
 |---|---|---|
 | `make_runner` | `def make_runner(**kwargs) -> ExploitationRunner` |  |
-| `verify` | `async def verify(finding, **kwargs)` | One-shot ReVerifier run with the session released afterwards |
+| `verify` | `async def verify(finding, **kwargs)` | One-shot ReVerifier run with the session released afterwards. |

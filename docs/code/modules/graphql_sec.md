@@ -4,7 +4,7 @@
 
 # `modules/graphql_sec.py`
 
-> Athena - GraphQL security (graphql-cop 12 checks, pure Python) Endpoint discovery + introspection + misconfig checks. Never raises
+> Athena - GraphQL security (graphql-cop 12 checks, pure Python) Endpoint discovery + introspection + misconfig checks. Never raises.
 
 | Stat | Value |
 |---|---|

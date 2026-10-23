@@ -4,7 +4,7 @@
 
 # `scripts/install_tools.py`
 
-> Install Athena's optional external engines (GitHub-safe) Nothing is committed to the repo: this script downloads official release archives at install time into a per-user tools dir that ...
+> Install Athena's optional external engines (GitHub-safe).
 
 | Stat | Value |
 |---|---|

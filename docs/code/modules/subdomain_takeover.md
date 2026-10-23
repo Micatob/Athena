@@ -4,7 +4,7 @@
 
 # `modules/subdomain_takeover.py`
 
-> Athena - Subdomain takeover (Subjack/BadDNS concept, pure Python) DNS-first fingerprints + HTTP confirm. Verdicts: confirmed/likely/manual_review A live claimed resource (2xx + cert names host) DROPS the candidate. ...
+> Athena - Subdomain takeover (Subjack/BadDNS concept, pure Python) DNS-first fingerprints + HTTP confirm. Verdicts: confirmed/likely/manual_review. A live claimed resource (2xx + cert names host) DROPS the candidate. ...
 
 | Stat | Value |
 |---|---|

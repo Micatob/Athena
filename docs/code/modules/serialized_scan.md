@@ -4,7 +4,7 @@
 
 # `modules/serialized_scan.py`
 
-> Athena - Serialized-object passive detection (Athena native) Detects insecure-deserialization sinks WITHOUT deserializing Bomb-safe: base64-decode capped, recursion capped, never eval/pickle.loads Writes info + ...
+> Athena - Serialized-object passive detection (Athena native) Detects insecure-deserialization sinks WITHOUT deserializing. Bomb-safe: base64-decode capped, recursion capped, never eval/pickle.loads. Writes info + ...
 
 | Stat | Value |
 |---|---|

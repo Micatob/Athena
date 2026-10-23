@@ -4,7 +4,7 @@
 
 # `modules/verification/oob.py`
 
-> Out-of-band (OOB) callback verification For blind injection (SQLi / SSTI / LDAPi) the strongest possible proof is the target's server calling *us* back: a DNS lookup or HTTP request to a unique marker URL we control.  ...
+> Out-of-band (OOB) callback verification.
 
 | Stat | Value |
 |---|---|
@@ -23,7 +23,7 @@
 
 ### `OOBCollector` (line 68)
 
-One callback channel.  Subclass per backend
+One callback channel.  Subclass per backend.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -35,7 +35,7 @@ One callback channel.  Subclass per backend
 
 **Bases:** `OOBCollector`
 
-Loopback HTTP listener.  Only proves callbacks for local targets Binds 127.0.0.1 and records ``GET /hit/<token>``.  A public target can never reach it, so it is only selected when no routable collector exists - and then ...
+Loopback HTTP listener.  Only proves callbacks for local targets.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -49,7 +49,7 @@ Loopback HTTP listener.  Only proves callbacks for local targets Binds 127.0.0.1
 
 **Bases:** `OOBCollector`
 
-interactsh OOB channel (requires the ``interactsh-client`` binary) Third-party by default (public interactsh server) - only selected with explicit opt-in.  Session lifecycle (register -> poll -> deregister) is driven ...
+interactsh OOB channel (requires the ``interactsh-client`` binary).
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -63,7 +63,7 @@ interactsh OOB channel (requires the ``interactsh-client`` binary) Third-party b
 
 **Bases:** `OOBCollector`
 
-webhook.site channel (operator pre-creates the URL) Set ``ATHENA_WEBHOOK_URL`` (or ``OOBConfig.webhook_url``) to a ``https://webhook.site/<uuid>`` URL.  Third-party: opt-in required Polling uses the public token API ...
+webhook.site channel (operator pre-creates the URL).
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -75,7 +75,7 @@ webhook.site channel (operator pre-creates the URL) Set ``ATHENA_WEBHOOK_URL`` (
 
 **Bases:** `OOBCollector`
 
-Operator-owned domain (their own DNS-log / HTTP-log infrastructure) Marker: ``<token>.oob.<domain>``.  Polling needs ``ATHENA_OOB_POLL_URL`` (or ``OOBConfig.poll_url``) with a ``{token}`` placeholder returning a JSON ...
+Operator-owned domain (their own DNS-log / HTTP-log infrastructure).
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -87,9 +87,9 @@ Operator-owned domain (their own DNS-log / HTTP-log infrastructure) Marker: ``<t
 
 | Function | Signature | Summary |
 |---|---|---|
-| `select_collectors` | `def select_collectors(config: OOBConfig) -> List[OOBCollector]` | Build the usable collector list for ``config`` Order: operator-owned first, third-party only with opt-in, local listener last (loopback can only prove local targets) |
+| `select_collectors` | `def select_collectors(config: OOBConfig) -> List[OOBCollector]` | Build the usable collector list for ``config``. |
 | `new_token` | `def new_token() -> str` |  |
-| `attempt_oob` | `async def attempt_oob(inject: Inject, config: OOBConfig, token: str='') -> OOBResult` | Inject a marker URL and wait for the callback Tries each selected collector in order; the first callback wins ``inject`` returning False means the probe request itself never got through (network failure) - polling a ... |
-| `sqli_oob_payloads` | `def sqli_oob_payloads(callback_host: str) -> List[str]` | MSSQL/MySQL DNS-exfil probes (no writes, no file reads of secrets) |
-| `ssti_oob_payloads` | `def ssti_oob_payloads(callback_url: str) -> List[str]` | Template fetch probes for engines that support outbound includes |
-| `ldap_oob_payloads` | `def ldap_oob_payloads(callback_host: str) -> List[str]` | LDAP search-filter probes referencing the marker host |
+| `attempt_oob` | `async def attempt_oob(inject: Inject, config: OOBConfig, token: str='') -> OOBResult` | Inject a marker URL and wait for the callback. |
+| `sqli_oob_payloads` | `def sqli_oob_payloads(callback_host: str) -> List[str]` | MSSQL/MySQL DNS-exfil probes (no writes, no file reads of secrets). |
+| `ssti_oob_payloads` | `def ssti_oob_payloads(callback_url: str) -> List[str]` | Template fetch probes for engines that support outbound includes. |
+| `ldap_oob_payloads` | `def ldap_oob_payloads(callback_host: str) -> List[str]` | LDAP search-filter probes referencing the marker host. |

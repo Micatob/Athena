@@ -4,7 +4,7 @@
 
 # `modules/verification/__init__.py`
 
-> Second-opinion verification for scanner findings The exploitation runner's handlers match success *signatures*; when nothing matches, a finding used to die as ``inconclusive`` with no further effort These modules spend ...
+> Second-opinion verification for scanner findings.
 
 | Stat | Value |
 |---|---|

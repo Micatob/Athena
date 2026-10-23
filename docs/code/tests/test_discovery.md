@@ -112,7 +112,7 @@
 
 ### `TestAnalyzeDNSRecords` (line 335)
 
-DNS record analysis must return structured info and security assessments
+DNS record analysis must return structured info and security assessments.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -123,7 +123,7 @@ DNS record analysis must return structured info and security assessments
 
 ### `TestCheckTLSCertificate` (line 371)
 
-TLS certificate check must return domain and parse cert details
+TLS certificate check must return domain and parse cert details.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -134,7 +134,7 @@ TLS certificate check must return domain and parse cert details
 
 ### `TestDiscoverSecurityEndpoints` (line 446)
 
-Security endpoint discovery must find well-known resources
+Security endpoint discovery must find well-known resources.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -144,7 +144,7 @@ Security endpoint discovery must find well-known resources
 
 ### `TestResolveHost` (line 490)
 
-A transient resolver failure must not abort the whole scan
+A transient resolver failure must not abort the whole scan.
 
 | Method | Signature | Summary |
 |---|---|---|

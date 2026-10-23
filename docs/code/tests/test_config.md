@@ -23,7 +23,7 @@
 
 ### `TestFrameworkConfigDefaults` (line 42)
 
-FrameworkConfig must expose all required attributes with sensible defaults
+FrameworkConfig must expose all required attributes with sensible defaults.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -42,7 +42,7 @@ FrameworkConfig must expose all required attributes with sensible defaults
 
 ### `TestEnvironmentOverrides` (line 107)
 
-FrameworkConfig must pick up env vars correctly
+FrameworkConfig must pick up env vars correctly.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -53,7 +53,7 @@ FrameworkConfig must pick up env vars correctly
 
 ### `TestConfigAccessors` (line 137)
 
-Test the config dict-returning class methods
+Test the config dict-returning class methods.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -68,7 +68,7 @@ Test the config dict-returning class methods
 
 ### `TestQuickConfigProfiles` (line 204)
 
-Each profile must produce a coherent, self-consistent configuration
+Each profile must produce a coherent, self-consistent configuration.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -82,7 +82,7 @@ Each profile must produce a coherent, self-consistent configuration
 
 ### `TestLoadConfig` (line 247)
 
-load_config() must map profile names to QuickConfigs methods
+load_config() must map profile names to QuickConfigs methods.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -93,13 +93,13 @@ load_config() must map profile names to QuickConfigs methods
 
 ### `TestPayloadLoading` (line 276)
 
-_load_payloads() must return valid dicts; gracefully handle missing files
+_load_payloads() must return valid dicts; gracefully handle missing files.
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_load_payloads_returns_dict` | `def test_load_payloads_returns_dict(self)` |  |
 | `test_load_payloads_has_required_keys` | `def test_load_payloads_has_required_keys(self)` |  |
-| `test_load_payloads_fallback_on_missing_file` | `def test_load_payloads_fallback_on_missing_file(self, monkeypatch, tmp_path)` | When payloads.json does not exist the function must return a safe default |
+| `test_load_payloads_fallback_on_missing_file` | `def test_load_payloads_fallback_on_missing_file(self, monkeypatch, tmp_path)` | When payloads.json does not exist the function must return a safe default. |
 | `test_waf_bypass_techniques_is_dict` | `def test_waf_bypass_techniques_is_dict(self)` |  |
 | `test_payload_templates_is_dict` | `def test_payload_templates_is_dict(self)` |  |
-| `test_load_payloads_from_custom_json` | `def test_load_payloads_from_custom_json(self, tmp_path)` | _load_payloads reads a custom file containing valid JSON |
+| `test_load_payloads_from_custom_json` | `def test_load_payloads_from_custom_json(self, tmp_path)` | _load_payloads reads a custom file containing valid JSON. |

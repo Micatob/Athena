@@ -4,7 +4,7 @@
 
 # `tests/test_post_chain.py`
 
-> Chain-hardening tests (autonomy gaps 3-6) 3. Real lateral movement with fail-closed pivoted-session registration 4. EDR detection that actually changes module behaviour (not just logs) 5. The post-exploitation analyzer ...
+> Chain-hardening tests (autonomy gaps 3-6).
 
 | Stat | Value |
 |---|---|
@@ -32,7 +32,7 @@
 
 ### `ExecTransport` (line 72)
 
-Transport adapter that forwards to a command-response stub
+Transport adapter that forwards to a command-response stub.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -52,7 +52,7 @@ Transport adapter that forwards to a command-response stub
 
 ### `HostTarget` (line 99)
 
-Stub host: canned answers for every phase Athena can run
+Stub host: canned answers for every phase Athena can run.
 
 | Method | Signature | Summary |
 |---|---|---|

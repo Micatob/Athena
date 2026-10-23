@@ -90,7 +90,7 @@
 
 ### `SMTPBruteforcer` (line 474)
 
-SMTP AUTH (PLAIN/LOGIN) with STARTTLS + implicit-TLS awareness Plain bruteforce without TLS fails on every modern server (it refuses AUTH over cleartext) — this class upgrades via STARTTLS when offered, wraps ...
+SMTP AUTH (PLAIN/LOGIN) with STARTTLS + implicit-TLS awareness.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -98,7 +98,7 @@ SMTP AUTH (PLAIN/LOGIN) with STARTTLS + implicit-TLS awareness Plain bruteforce 
 
 ### `POP3Bruteforcer` (line 546)
 
-POP3 USER/PASS with STLS + implicit-TLS awareness
+POP3 USER/PASS with STLS + implicit-TLS awareness.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -106,7 +106,7 @@ POP3 USER/PASS with STLS + implicit-TLS awareness
 
 ### `IMAPBruteforcer` (line 607)
 
-IMAP LOGIN with STARTTLS + implicit-TLS awareness
+IMAP LOGIN with STARTTLS + implicit-TLS awareness.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -117,10 +117,10 @@ IMAP LOGIN with STARTTLS + implicit-TLS awareness
 | Method | Signature | Summary |
 |---|---|---|
 | `bruteforce_service` | `async def bruteforce_service(self, host: str, port: int, service: str, usernames: List[str], passwords: List[str]) -> List[ServiceCredential]` |  |
-| `check_anonymous` | `async def check_anonymous(self, host: str, port: int, service: str) -> Dict[str, Any]` | Public wrapper for the pre-bruteforce anonymous probe |
+| `check_anonymous` | `async def check_anonymous(self, host: str, port: int, service: str) -> Dict[str, Any]` | Public wrapper for the pre-bruteforce anonymous probe. |
 
 ## Module functions
 
 | Function | Signature | Summary |
 |---|---|---|
-| `check_anonymous_access` | `async def check_anonymous_access(host: str, port: int, service: str, timeout: int=8) -> Dict[str, Any]` | Probe anonymous / no-auth access BEFORE bruteforce. Never raises |
+| `check_anonymous_access` | `async def check_anonymous_access(host: str, port: int, service: str, timeout: int=8) -> Dict[str, Any]` | Probe anonymous / no-auth access BEFORE bruteforce. Never raises. |

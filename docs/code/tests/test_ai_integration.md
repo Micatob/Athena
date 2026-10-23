@@ -165,7 +165,7 @@
 
 ### `_FlakyClient` (line 721)
 
-Async client that raises HTTP 429 for the first N POST attempts
+Async client that raises HTTP 429 for the first N POST attempts.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -196,7 +196,7 @@ Async client that raises HTTP 429 for the first N POST attempts
 
 ### `TestConnectivityFastPath` (line 893)
 
-A dead local network (DNS) must warn once and skip, never scroll
+A dead local network (DNS) must warn once and skip, never scroll.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -212,4 +212,4 @@ A dead local network (DNS) must warn once and skip, never scroll
 |---|---|---|
 | `ai` | `def ai()` |  |
 | `sample_findings` | `def sample_findings()` |  |
-| `clean_rate_limit_state` | `def clean_rate_limit_state()` | Module-level rate-limit state must not leak between tests |
+| `clean_rate_limit_state` | `def clean_rate_limit_state()` | Module-level rate-limit state must not leak between tests. |

@@ -4,7 +4,7 @@
 
 # `tests/test_tool_bridge.py`
 
-> Tests for the external tool bridge (nuclei adapter) Everything runs against fakes: no binary is executed and no network is touched.  The contract under test is the one the pipeline relies on - clean degradation when the ...
+> Tests for the external tool bridge (nuclei adapter).
 
 | Stat | Value |
 |---|---|
@@ -45,15 +45,15 @@
 | `test_report_carries_external_tool_status` | `def test_report_carries_external_tool_status(tmp_path)` |  |
 | `test_html_renders_external_tool_section` | `def test_html_renders_external_tool_section()` |  |
 | `test_html_omits_tool_section_when_none_ran` | `def test_html_omits_tool_section_when_none_ran()` |  |
-| `test_run_process_reports_success_for_a_real_process` | `def test_run_process_reports_success_for_a_real_process(tmp_path)` | Regression: ``ok`` must come from the actual return code A live stand-in binary once reported 'failed: exit code 0' because the return code was read from an uninitialised local |
+| `test_run_process_reports_success_for_a_real_process` | `def test_run_process_reports_success_for_a_real_process(tmp_path)` | Regression: ``ok`` must come from the actual return code. |
 | `test_run_process_reports_failure_for_a_real_process` | `def test_run_process_reports_failure_for_a_real_process(tmp_path)` |  |
 | `test_run_process_times_out` | `def test_run_process_times_out(tmp_path)` |  |
-| `asyncio_run` | `def asyncio_run(coro)` | Run a coroutine in a plain sync test |
+| `asyncio_run` | `def asyncio_run(coro)` | Run a coroutine in a plain sync test. |
 | `test_tool_status_reports_installed_tool` | `def test_tool_status_reports_installed_tool(monkeypatch)` |  |
 | `test_tool_status_reports_absent_tool` | `def test_tool_status_reports_absent_tool(monkeypatch)` |  |
 | `test_tool_status_never_raises` | `def test_tool_status_never_raises(monkeypatch)` |  |
 | `test_list_tools_flag_prints_status` | `def test_list_tools_flag_prints_status(capsys)` |  |
-| `test_templates_present_accepts_directory_layout` | `def test_templates_present_accepts_directory_layout(tmp_path, monkeypatch)` | Templates live one level down; a top level without .yaml must count |
+| `test_templates_present_accepts_directory_layout` | `def test_templates_present_accepts_directory_layout(tmp_path, monkeypatch)` | Templates live one level down; a top level without .yaml must count. |
 | `test_templates_present_false_when_dir_missing` | `def test_templates_present_false_when_dir_missing(tmp_path, monkeypatch)` |  |
 | `test_error_events_are_not_turned_into_findings` | `def test_error_events_are_not_turned_into_findings()` |  |
 | `test_count_nuclei_errors_counts_only_error_events` | `def test_count_nuclei_errors_counts_only_error_events()` |  |

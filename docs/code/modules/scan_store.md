@@ -4,7 +4,7 @@
 
 # `modules/scan_store.py`
 
-> Durable scan history + queue (Prompt C - Operations) The pipeline already checkpoints *in-progress* work (``modules/checkpoint``); this module remembers *finished* work: every completed scan lands in a local SQLite ...
+> Durable scan history + queue (Prompt C - Operations).
 
 | Stat | Value |
 |---|---|
@@ -23,25 +23,25 @@
 
 ### `ScanStore` (line 87)
 
-Thread-safe SQLite history + queue.  Open-per-instance, WAL mode
+Thread-safe SQLite history + queue.  Open-per-instance, WAL mode.
 
 | Method | Signature | Summary |
 |---|---|---|
 | `close` | `def close(self) -> None` |  |
-| `record_scan` | `def record_scan(self, target: str, mode: str='full', status: str='complete', summary: Optional[Dict[str, Any]]=None, findings: Optional[List[Dict[str, Any]]]=None, report_path: str='', started_at: str='') -> int` | Persist one finished scan; returns the scan id (0 on failure) |
+| `record_scan` | `def record_scan(self, target: str, mode: str='full', status: str='complete', summary: Optional[Dict[str, Any]]=None, findings: Optional[List[Dict[str, Any]]]=None, report_path: str='', started_at: str='') -> int` | Persist one finished scan; returns the scan id (0 on failure). |
 | `get_scan` | `def get_scan(self, scan_id: int) -> Optional[Dict[str, Any]]` |  |
 | `list_scans` | `def list_scans(self, limit: int=20) -> List[Dict[str, Any]]` |  |
 | `findings_for` | `def findings_for(self, scan_id: int, severity: str='') -> List[Dict[str, Any]]` |  |
 | `severity_counts` | `def severity_counts(self, scan_id: int) -> Dict[str, int]` |  |
-| `enqueue` | `def enqueue(self, targets: List[str], mode: str='full', job_id: str='') -> str` | Queue an API scan; returns the job id ('' on failure) |
+| `enqueue` | `def enqueue(self, targets: List[str], mode: str='full', job_id: str='') -> str` | Queue an API scan; returns the job id ('' on failure). |
 | `set_job_status` | `def set_job_status(self, job_id: str, status: str, error: str='') -> None` |  |
 | `get_job` | `def get_job(self, job_id: str) -> Optional[Dict[str, Any]]` |  |
-| `reset_stale_running` | `def reset_stale_running(self) -> int` | Requeue jobs stuck RUNNING (server died mid-scan) |
+| `reset_stale_running` | `def reset_stale_running(self) -> int` | Requeue jobs stuck RUNNING (server died mid-scan). |
 
 ## Module functions
 
 | Function | Signature | Summary |
 |---|---|---|
-| `default_db_path` | `def default_db_path() -> str` | Database file, honouring the ``ATHENA_DB_PATH`` override (tests) |
-| `export_scan` | `def export_scan(store: ScanStore, scan_id: int, format: str='json') -> Optional[Any]` | Re-emit a stored scan: JSON/CSV string, SARIF string, else None History exports cover findings + summary. Full HTML reports are only produced live (they need the discovery payload, which is not stored) SARIF uses the ... |
-| `open_store` | `def open_store(path: Optional[str]=None) -> Optional[ScanStore]` | Open the store, returning None (not raising) when unusable |
+| `default_db_path` | `def default_db_path() -> str` | Database file, honouring the ``ATHENA_DB_PATH`` override (tests). |
+| `export_scan` | `def export_scan(store: ScanStore, scan_id: int, format: str='json') -> Optional[Any]` | Re-emit a stored scan: JSON/CSV string, SARIF string, else None. |
+| `open_store` | `def open_store(path: Optional[str]=None) -> Optional[ScanStore]` | Open the store, returning None (not raising) when unusable. |

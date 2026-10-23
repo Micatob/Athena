@@ -4,7 +4,7 @@
 
 # `modules/waf_detector.py`
 
-> Native WAF detection — runs FIRST, needs no binary wafw00f is still used when installed (richer fingerprint), but Athena must not depend on it: this module fingerprints the WAF from plain HTTP responses so the rest of ...
+> Native WAF detection — runs FIRST, needs no binary.
 
 | Stat | Value |
 |---|---|
@@ -19,5 +19,5 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `detect_waf` | `async def detect_waf(target: str, session: Optional[aiohttp.ClientSession]=None) -> Dict[str, Any]` | Fingerprint the WAF in front of *target*. Never raises |
+| `detect_waf` | `async def detect_waf(target: str, session: Optional[aiohttp.ClientSession]=None) -> Dict[str, Any]` | Fingerprint the WAF in front of *target*. Never raises. |
 | `waf_notice` | `def waf_notice(result: Optional[Dict[str, Any]]) -> str` |  |

@@ -4,7 +4,7 @@
 
 # `tests/test_auth_session.py`
 
-> Prompt B: authenticated-session units.  No network, no browser
+> Prompt B: authenticated-session units.  No network, no browser.
 
 | Stat | Value |
 |---|---|

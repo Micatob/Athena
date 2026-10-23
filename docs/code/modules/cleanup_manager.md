@@ -21,7 +21,7 @@
 
 ### `CleanupResult` (line 37)
 
-Structured outcome of one artifact removal attempt
+Structured outcome of one artifact removal attempt.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -31,7 +31,7 @@ Structured outcome of one artifact removal attempt
 
 | Method | Signature | Summary |
 |---|---|---|
-| `register` | `def register(self, path: str, kind: str='file', scrub: bool=False) -> None` | Register a temporary artifact for later verified removal Raises: ValueError: when ``path`` is empty or whitespace-only |
+| `register` | `def register(self, path: str, kind: str='file', scrub: bool=False) -> None` | Register a temporary artifact for later verified removal. |
 | `registered` *(property)* | `def registered(self) -> List[str]` |  |
-| `cleanup` | `def cleanup(self, failures_only: bool=False) -> Dict[str, object]` | Remove all registered artifacts; never raises Returns a structured report: |
-| `is_verified` | `def is_verified(self, path: str) -> bool` | True when an artifact is absent (verified removed or never made) |
+| `cleanup` | `def cleanup(self, failures_only: bool=False) -> Dict[str, object]` | Remove all registered artifacts; never raises. |
+| `is_verified` | `def is_verified(self, path: str) -> bool` | True when an artifact is absent (verified removed or never made). |

@@ -35,7 +35,7 @@
 
 ### `_FakeSession` (line 88)
 
-Stand-in for aiohttp.ClientSession (request/get -> async CM)
+Stand-in for aiohttp.ClientSession (request/get -> async CM).
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -46,11 +46,11 @@ Stand-in for aiohttp.ClientSession (request/get -> async CM)
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_noisy_baseline_is_not_measurable` | `async def test_noisy_baseline_is_not_measurable(self)` | The live host: 2.5s / 4.4s / 14.7s for the same benign URL |
+| `test_noisy_baseline_is_not_measurable` | `async def test_noisy_baseline_is_not_measurable(self)` | The live host: 2.5s / 4.4s / 14.7s for the same benign URL. |
 | `test_failed_baseline_sample_is_not_measurable` | `async def test_failed_baseline_sample_is_not_measurable(self)` |  |
 | `test_stable_baseline_is_measured` | `async def test_stable_baseline_is_measured(self)` |  |
 | `test_scaling_delay_is_evidence` | `async def test_scaling_delay_is_evidence(self)` |  |
-| `test_delay_that_does_not_scale_is_rejected` | `async def test_delay_that_does_not_scale_is_rejected(self)` | 12s for both sleeps is a slow host, not an injected one |
+| `test_delay_that_does_not_scale_is_rejected` | `async def test_delay_that_does_not_scale_is_rejected(self)` | 12s for both sleeps is a slow host, not an injected one. |
 | `test_delay_below_baseline_margin_is_rejected` | `async def test_delay_below_baseline_margin_is_rejected(self)` |  |
 | `test_verify_sleep_delay_measures_its_own_baseline` | `async def test_verify_sleep_delay_measures_its_own_baseline(self)` |  |
 | `test_format_delay_evidence_is_readable` | `async def test_format_delay_evidence_is_readable(self)` |  |
@@ -59,7 +59,7 @@ Stand-in for aiohttp.ClientSession (request/get -> async CM)
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_slow_host_does_not_confirm_sqli` | `async def test_slow_host_does_not_confirm_sqli(self, monkeypatch)` | Regression: 7.5s on a host whose baseline itself hit 14.7s |
+| `test_slow_host_does_not_confirm_sqli` | `async def test_slow_host_does_not_confirm_sqli(self, monkeypatch)` | Regression: 7.5s on a host whose baseline itself hit 14.7s. |
 | `test_scaling_delay_confirms_sqli` | `async def test_scaling_delay_confirms_sqli(self, monkeypatch)` |  |
 | `test_slow_host_does_not_confirm_command_injection` | `async def test_slow_host_does_not_confirm_command_injection(self, monkeypatch)` |  |
 
@@ -67,7 +67,7 @@ Stand-in for aiohttp.ClientSession (request/get -> async CM)
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_xss_not_confirmed_on_error_page` | `async def test_xss_not_confirmed_on_error_page(self, monkeypatch)` | A 406 that echoes the URL is still an error document |
+| `test_xss_not_confirmed_on_error_page` | `async def test_xss_not_confirmed_on_error_page(self, monkeypatch)` | A 406 that echoes the URL is still an error document. |
 | `test_xss_confirmed_on_real_reflection` | `async def test_xss_confirmed_on_real_reflection(self, monkeypatch)` |  |
 | `test_ssti_needs_an_evaluated_expression` | `async def test_ssti_needs_an_evaluated_expression(self, monkeypatch)` |  |
 | `test_xpath_ignores_a_large_but_unchanged_page` | `async def test_xpath_ignores_a_large_but_unchanged_page(self, monkeypatch)` |  |
@@ -79,7 +79,7 @@ Stand-in for aiohttp.ClientSession (request/get -> async CM)
 | `test_error_responses_are_not_accepted_methods` | `async def test_error_responses_are_not_accepted_methods(self, monkeypatch)` |  |
 | `test_accepted_put_is_reported` | `async def test_accepted_put_is_reported(self, monkeypatch)` |  |
 | `test_options_only_flagged_when_write_method_advertised` | `async def test_options_only_flagged_when_write_method_advertised(self, monkeypatch)` |  |
-| `test_cache_poisoning_requires_a_distinct_marker` | `async def test_cache_poisoning_requires_a_distinct_marker(self, monkeypatch)` | Regression: X-Forwarded-Scheme 'http' matched every HTML page |
+| `test_cache_poisoning_requires_a_distinct_marker` | `async def test_cache_poisoning_requires_a_distinct_marker(self, monkeypatch)` | Regression: X-Forwarded-Scheme 'http' matched every HTML page. |
 | `test_cache_poisoning_detects_reflected_host` | `async def test_cache_poisoning_detects_reflected_host(self, monkeypatch)` |  |
 
 ### `TestAttemptDetailAndReport` (line 414)
@@ -95,6 +95,6 @@ Stand-in for aiohttp.ClientSession (request/get -> async CM)
 
 | Function | Signature | Summary |
 |---|---|---|
-| `seq` | `def seq(values)` | Async sample function returning each value in turn |
+| `seq` | `def seq(values)` | Async sample function returning each value in turn. |
 | `const` | `def const(value)` |  |
 | `make_scanner` | `def make_scanner() -> VulnerabilityScanner` |  |

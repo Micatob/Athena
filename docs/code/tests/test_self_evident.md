@@ -4,7 +4,7 @@
 
 # `tests/test_self_evident.py`
 
-> Self-evident disclosure verification + universal repro payloads Fast, no network: the disclosure pass-through must never send a probe
+> Self-evident disclosure verification + universal repro payloads.
 
 | Stat | Value |
 |---|---|

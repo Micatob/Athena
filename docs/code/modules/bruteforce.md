@@ -27,5 +27,5 @@
 |---|---|---|
 | `bruteforce_login_forms` | `async def bruteforce_login_forms(self, login_forms: List[Dict[str, Any]], custom_username_file: Optional[str]=None, custom_password_file: Optional[str]=None) -> List[Dict[str, Any]]` | Bruteforce discovered login forms with custom wordlists support |
 | `intelligent_bruteforce` | `async def intelligent_bruteforce(self, login_forms: List[Dict[str, Any]]) -> List[Dict[str, Any]]` | ML-based password prediction and intelligent bruteforce |
-| `slow_spray` | `async def slow_spray(self, login_forms: List[Dict[str, Any]]) -> Dict[str, Any]` | Rate-limited credential spray for panel logins (cPanel/Webmail/WHM) Deliberately slow: sequential attempts, 4-9s randomized gaps, immediate abort on lockout signals, and every heuristic success re-verified with a ... |
+| `slow_spray` | `async def slow_spray(self, login_forms: List[Dict[str, Any]]) -> Dict[str, Any]` | Rate-limited credential spray for panel logins (cPanel/Webmail/WHM). |
 | `close` | `async def close(self) -> None` |  |

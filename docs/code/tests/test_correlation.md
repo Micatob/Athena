@@ -4,7 +4,7 @@
 
 # `tests/test_correlation.py`
 
-> Prompt A criterion 4: native + nuclei correlation units
+> Prompt A criterion 4: native + nuclei correlation units.
 
 | Stat | Value |
 |---|---|

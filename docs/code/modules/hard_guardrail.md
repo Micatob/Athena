@@ -4,7 +4,7 @@
 
 # `modules/hard_guardrail.py`
 
-> Athena - Hard Guardrail + Rules of Engagement (Athena native) Deterministic, non-disableable block for gov/mil/edu/int + operator denylist RoE binds targets, exclusions, allowed techniques, time window, rate limits
+> Athena - Hard Guardrail + Rules of Engagement (Athena native) Deterministic, non-disableable block for gov/mil/edu/int + operator denylist. RoE binds targets, exclusions, allowed techniques, time window, rate limits.
 
 | Stat | Value |
 |---|---|
@@ -19,7 +19,7 @@
 
 ### `RoE` (line 54)
 
-Parsed Rules of Engagement. Fail-closed: empty scope denies all
+Parsed Rules of Engagement. Fail-closed: empty scope denies all.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -30,5 +30,5 @@ Parsed Rules of Engagement. Fail-closed: empty scope denies all
 
 | Function | Signature | Summary |
 |---|---|---|
-| `hard_guardrail_reason` | `def hard_guardrail_reason(target: str) -> str` | Return block reason if the hard guardrail fires, else '' |
+| `hard_guardrail_reason` | `def hard_guardrail_reason(target: str) -> str` | Return block reason if the hard guardrail fires, else ''. |
 | `is_hard_blocked` | `def is_hard_blocked(target: str) -> bool` |  |

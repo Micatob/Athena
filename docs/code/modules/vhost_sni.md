@@ -4,7 +4,7 @@
 
 # `modules/vhost_sni.py`
 
-> Athena - VHost/SNI enumeration (Athena native dual-layer) Curl-only logic ported to aiohttp: L7 Host-header overrides compared to baseline. CDN catch-all guard via control names. Never raises
+> Athena - VHost/SNI enumeration (Athena native dual-layer) Curl-only logic ported to aiohttp: L7 Host-header overrides compared to baseline. CDN catch-all guard via control names. Never raises.
 
 | Stat | Value |
 |---|---|

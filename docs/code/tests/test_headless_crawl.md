@@ -4,7 +4,7 @@
 
 # `tests/test_headless_crawl.py`
 
-> Prompt B: headless-crawl + coverage-stage units The browser is always injected (fake page source) or absent (missing Playwright simulated) - no real Chromium, no network
+> Prompt B: headless-crawl + coverage-stage units.
 
 | Stat | Value |
 |---|---|

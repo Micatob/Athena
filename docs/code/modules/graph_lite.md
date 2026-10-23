@@ -4,7 +4,7 @@
 
 # `modules/graph_lite.py`
 
-> Athena - Lightweight Attack Graph (Athena native, SQLite) SQLite-backed MERGE graph: duplicate writes update, never duplicate Tenant key = engagement_id. Single source of truth for recon findings
+> Athena - Lightweight Attack Graph (Athena native, SQLite) SQLite-backed MERGE graph: duplicate writes update, never duplicate. Tenant key = engagement_id. Single source of truth for recon findings.
 
 | Stat | Value |
 |---|---|
@@ -19,7 +19,7 @@
 
 ### `GraphLite` (line 56)
 
-Thread-safe SQLite MERGE graph
+Thread-safe SQLite MERGE graph.
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -29,5 +29,5 @@ Thread-safe SQLite MERGE graph
 | `neighbors` | `def neighbors(self, kind: str, key: str, limit: int=200) -> List[Dict[str, Any]]` |  |
 | `stats` | `def stats(self) -> Dict[str, Any]` |  |
 | `to_json` | `def to_json(self) -> Dict[str, Any]` |  |
-| `ingest_discovery` | `def ingest_discovery(self, discovery: Dict[str, Any], target: str='') -> Dict[str, Any]` | Fold a discovery.py result dict into the graph. Never raises |
+| `ingest_discovery` | `def ingest_discovery(self, discovery: Dict[str, Any], target: str='') -> Dict[str, Any]` | Fold a discovery.py result dict into the graph. Never raises. |
 | `close` | `def close(self) -> None` |  |

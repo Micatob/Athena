@@ -4,7 +4,7 @@
 
 # `tests/test_verification.py`
 
-> Prompt A criteria 2-3: timing + OOB verification units All transports are stubbed or faked - no real network, no waiting on the 60s OOB window (the fake collector answers polls immediately)
+> Prompt A criteria 2-3: timing + OOB verification units.
 
 | Stat | Value |
 |---|---|
@@ -26,8 +26,8 @@
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_confirmed_timing_with_mocked_http` | `async def test_confirmed_timing_with_mocked_http(self)` | Benign ~200ms, payload ~800ms -> confirmed_timing (criterion 2) |
-| `test_noise_yields_inconclusive_timing` | `async def test_noise_yields_inconclusive_timing(self)` | Both ~200ms -> inconclusive_timing, never confirmed (criterion 2) |
+| `test_confirmed_timing_with_mocked_http` | `async def test_confirmed_timing_with_mocked_http(self)` | Benign ~200ms, payload ~800ms -> confirmed_timing (criterion 2). |
+| `test_noise_yields_inconclusive_timing` | `async def test_noise_yields_inconclusive_timing(self)` | Both ~200ms -> inconclusive_timing, never confirmed (criterion 2). |
 | `test_failed_baseline_is_inconclusive` | `async def test_failed_baseline_is_inconclusive(self)` |  |
 | `test_explicit_config_is_honoured` | `async def test_explicit_config_is_honoured(self)` |  |
 | `test_blocked_benign_probe_aborts_with_skipped_waf` | `async def test_blocked_benign_probe_aborts_with_skipped_waf(self)` |  |
@@ -48,8 +48,8 @@
 
 | Method | Signature | Summary |
 |---|---|---|
-| `test_callback_received_confirms_oob` | `async def test_callback_received_confirms_oob(self, monkeypatch)` | Fake collector sees the callback -> confirmed_oob (criterion 3) |
-| `test_no_callback_is_inconclusive_oob` | `async def test_no_callback_is_inconclusive_oob(self, monkeypatch)` | Probe delivered, nothing calls back -> inconclusive_oob |
-| `test_undelivered_probe_skips_the_wait_window` | `async def test_undelivered_probe_skips_the_wait_window(self, monkeypatch)` | inject False means the probe never got through: no polling |
-| `test_delivery_failure_falls_through_to_next_channel` | `async def test_delivery_failure_falls_through_to_next_channel(self, monkeypatch)` | A dead first channel must not block a working second one |
+| `test_callback_received_confirms_oob` | `async def test_callback_received_confirms_oob(self, monkeypatch)` | Fake collector sees the callback -> confirmed_oob (criterion 3). |
+| `test_no_callback_is_inconclusive_oob` | `async def test_no_callback_is_inconclusive_oob(self, monkeypatch)` | Probe delivered, nothing calls back -> inconclusive_oob. |
+| `test_undelivered_probe_skips_the_wait_window` | `async def test_undelivered_probe_skips_the_wait_window(self, monkeypatch)` | inject False means the probe never got through: no polling. |
+| `test_delivery_failure_falls_through_to_next_channel` | `async def test_delivery_failure_falls_through_to_next_channel(self, monkeypatch)` | A dead first channel must not block a working second one. |
 | `test_no_collector_is_skipped` | `async def test_no_collector_is_skipped(self, monkeypatch)` |  |

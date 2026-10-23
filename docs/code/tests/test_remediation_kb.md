@@ -4,7 +4,7 @@
 
 # `tests/test_remediation_kb.py`
 
-> Consolidated remediation + readable compliance (2026-10-22 session) From the live report review of report_nacosogitech.com.ng.html:
+> Consolidated remediation + readable compliance (2026-10-22 session).
 
 | Stat | Value |
 |---|---|

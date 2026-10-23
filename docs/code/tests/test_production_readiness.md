@@ -40,7 +40,7 @@
 |---|---|---|
 | `test_failed_stage_recovers_on_rerun` | `async def test_failed_stage_recovers_on_rerun(self)` |  |
 | `test_pipeline_continues_after_failed_known_stage` | `async def test_pipeline_continues_after_failed_known_stage(self)` |  |
-| `test_gate_denial_is_recoverable` | `async def test_gate_denial_is_recoverable(self)` | An operator can re-plan and succeed after a denial |
+| `test_gate_denial_is_recoverable` | `async def test_gate_denial_is_recoverable(self)` | An operator can re-plan and succeed after a denial. |
 
 ### `TestCleanupHardening` (line 184)
 

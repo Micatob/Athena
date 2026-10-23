@@ -4,7 +4,7 @@
 
 # `modules/origin_discovery.py`
 
-> Athena - Origin discovery (CDN/WAF unmasking, fail-closed) Passive pivots (SPF/MX/SAN/favicon) + direct-fetch confirm 60% HTML + 25% cert + 15% headers scoring. Never raises, SSRF-guarded
+> Athena - Origin discovery (CDN/WAF unmasking, fail-closed) Passive pivots (SPF/MX/SAN/favicon) + direct-fetch confirm. 60% HTML + 25% cert + 15% headers scoring. Never raises, SSRF-guarded.
 
 | Stat | Value |
 |---|---|

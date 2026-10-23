@@ -4,7 +4,7 @@
 
 # `modules/headless_crawl.py`
 
-> Headless-browser coverage crawl (Prompt B - Coverage) Static HTTP crawling misses everything rendered by JavaScript: SPA routes, lazy-loaded links, forms mounted at runtime.  This module drives a real Chromium via ...
+> Headless-browser coverage crawl (Prompt B - Coverage).
 
 | Stat | Value |
 |---|---|
@@ -29,4 +29,4 @@
 
 | Function | Signature | Summary |
 |---|---|---|
-| `headless_crawl` | `async def headless_crawl(seeds: List[str], config: HeadlessConfig=None, auth: Any=None, page_source: PageSource=None) -> HeadlessResult` | Crawl seeds in a headless browser. Never raises ``page_source`` overrides the browser (tests). Otherwise Playwright Chromium is launched headless; any problem (not installed, no browsers, launch failure) yields ... |
+| `headless_crawl` | `async def headless_crawl(seeds: List[str], config: HeadlessConfig=None, auth: Any=None, page_source: PageSource=None) -> HeadlessResult` | Crawl seeds in a headless browser. Never raises. |
