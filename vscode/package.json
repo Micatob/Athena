@@ -1,0 +1,106 @@
+{
+  "name": "athena-pentest",
+  "displayName": "Athena Pentest Agent",
+  "description": "Run Athena Security Suite scans from VS Code. Athena as an in-editor pentesting agent.",
+  "version": "1.0.0",
+  "publisher": "athena",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Testing",
+    "Security"
+  ],
+  "activationEvents": [
+    "onCommand:athena.startApiServer",
+    "onCommand:athena.scanSelection",
+    "onCommand:athena.scanInput",
+    "onCommand:athena.openResults"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "athena.startApiServer",
+        "title": "Athena: Start API Server",
+        "category": "Athena"
+      },
+      {
+        "command": "athena.scanSelection",
+        "title": "Athena: Scan Selected Target",
+        "category": "Athena"
+      },
+      {
+        "command": "athena.scanInput",
+        "title": "Athena: Scan Target (enter URL/IP)",
+        "category": "Athena"
+      },
+      {
+        "command": "athena.openResults",
+        "title": "Athena: Open Last Results",
+        "category": "Athena"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "athena.scanSelection",
+          "when": "editorTextFocus && editorHasSelection",
+          "group": "athena"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "athena.startApiServer",
+          "when": "true"
+        },
+        {
+          "command": "athena.scanInput",
+          "when": "true"
+        },
+        {
+          "command": "athena.openResults",
+          "when": "true"
+        }
+      ]
+    },
+    "configuration": {
+      "type": "object",
+      "title": "Athena configuration",
+      "properties": {
+        "athena.apiUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:5000",
+          "description": "Athena REST API base URL"
+        },
+        "athena.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "X-API-KEY for Athena API (set REQUIRE_API_KEY=true in Athena .env)"
+        },
+        "athena.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "description": "Python executable used to run athena.py --api"
+        },
+        "athena.athenaPath": {
+          "type": "string",
+          "default": "",
+          "description": "Full path to athena.py (leave empty to use workspace root /athena.py)"
+        },
+        "athena.mode": {
+          "type": "string",
+          "enum": ["full", "discovery", "vuln", "bruteforce", "recon", "all"],
+          "default": "full",
+          "description": "Default scan mode"
+        },
+        "athena.output": {
+          "type": "string",
+          "enum": ["html", "json", "csv", "sarif", "all"],
+          "default": "json",
+          "description": "Default output format"
+        }
+      }
+    }
+  }
+}

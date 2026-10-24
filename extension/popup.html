@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Athena Pentest</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; width: 420px; padding: 16px; background: #0b0c10; color: #c5c6c7; }
+  h1 { font-size: 16px; margin: 0 0 12px; color: #66fcf1; }
+  label { display: block; font-size: 12px; margin-bottom: 6px; color: #888; }
+  input[type="text"], select { width: 100%; padding: 8px; margin-bottom: 12px; background: #1f2833; border: 1px solid #45a29e; color: #fff; border-radius: 4px; font-size: 14px; }
+  input[type="text"]:focus { outline: none; border-color: #66fcf1; }
+  button { width: 100%; padding: 10px; background: #45a29e; border: none; color: #0b0c10; font-weight: bold; border-radius: 4px; cursor: pointer; font-size: 14px; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary { background: #2b2e38; color: #c5c6c7; margin-top: 8px; }
+  #status { font-size: 12px; margin-top: 10px; color: #45a29e; min-height: 16px; }
+  #results { margin-top: 12px; display: none; }
+  #results h2 { font-size: 14px; color: #66fcf1; margin-bottom: 6px; }
+  pre { background: #1f2833; border: 1px solid #45a29e; padding: 10px; border-radius: 4px; font-size: 11px; overflow: auto; max-height: 300px; }
+  .badge { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: bold; margin-right: 6px; }
+  .badge.ok { background: #2d6a4f; color: #fff; }
+  .badge.err { background: #b51717; color: #fff; }
+  .badge.warn { background: #b58900; color: #fff; }
+  .note { font-size: 11px; color: #888; margin-top: 12px; border-top: 1px solid #2b2e38; padding-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>Athena Pentest</h1>
+
+  <div id="api-status"></div>
+
+  <label for="target">Target (URL / IP / hostname)</label>
+  <input type="text" id="target" placeholder="https://example.com" />
+
+  <label for="mode">Scan mode</label>
+  <select id="mode">
+    <option value="full">Full</option>
+    <option value="discovery">Discovery</option>
+    <option value="vuln">Vulnerability</option>
+    <option value="bruteforce">Bruteforce</option>
+    <option value="recon">Recon</option>
+    <option value="all">All</option>
+  </select>
+
+  <label for="output">Output format</label>
+  <select id="output">
+    <option value="html">HTML</option>
+    <option value="json">JSON</option>
+    <option value="csv">CSV</option>
+    <option value="sarif">SARIF</option>
+    <option value="all">All</option>
+  </select>
+
+  <button id="scanBtn">Start Scan</button>
+  <button id="exportBtn" class="secondary" disabled>Export Results</button>
+
+  <div id="status"></div>
+  <div id="results">
+    <h2 id="resTitle">Results</h2>
+    <pre id="resBody"></pre>
+  </div>
+
+  <div class="note">
+    Make sure Athena is running locally: <code>python athena.py --api</code><br />
+    Extension talks to <code>http://127.0.0.1:5000</code>. No data leaves your machine.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
