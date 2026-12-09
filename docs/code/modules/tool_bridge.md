@@ -9,8 +9,8 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/tool_bridge.py` |
-| Lines | 1459 (1199 non-blank) |
-| SHA-256 | `ad994ed7317d59d4ad6f49af5950d01c60a54ab2b8e8a8ade32436cdce71eec0` |
+| Lines | 1539 (1260 non-blank) |
+| SHA-256 | `b932eef3e1e7aa7569afd085fba3c1dab0a2042485226e2ddf0e1f2822fd9a38` |
 | Classes | 0 |
 | Module functions | 21 |
 | Public methods | 0 |

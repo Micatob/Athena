@@ -9,20 +9,21 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/reporting.py` |
-| Lines | 3251 (2902 non-blank) |
-| SHA-256 | `96cc5da8782566a775a80064a971a60aab511efa46f5df7b8a166d510cc6d78d` |
+| Lines | 3313 (2951 non-blank) |
+| SHA-256 | `c00231fc4e715f7be8e2588fbba9bc348dbae55e4be5e542fc86d56cc8e9c1e4` |
 | Classes | 1 |
-| Module functions | 7 |
+| Module functions | 8 |
 | Public methods | 11 |
 
 ## Athena-internal imports
 
 - `modules`
 - `modules.cve_mapper`
+- `modules.findings`
 
 ## Classes
 
-### `ReportGenerator` (line 1070)
+### `ReportGenerator` (line 1122)
 
 Professional report generator focused on security auditing and remediation.
 
@@ -51,3 +52,4 @@ Professional report generator focused on security auditing and remediation.
 | `mask_paths_deep` | `def mask_paths_deep(value: Any, depth: int=0) -> Any` | ``mask_paths`` over every string in a nested dict/list/tuple report. |
 | `is_false_positive_finding` | `def is_false_positive_finding(v: Any) -> bool` | True when a finding carries an explicit false-positive marker. |
 | `build_sarif` | `def build_sarif(target: Any, vulnerabilities: Any) -> Dict[str, Any]` | Build a SARIF 2.1.0 log from Athena findings (pure, never raises). |
+| `agent_finding_to_vuln` | `def agent_finding_to_vuln(finding: Dict[str, Any]) -> Dict[str, Any]` | Shape one agent ``Finding`` dict for the existing report pipeline. |

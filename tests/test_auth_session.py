@@ -235,4 +235,5 @@ class TestResolveAuthArgs:
         args = argparse.Namespace()
         out = resolve_auth_args(args)
         assert out == {"login_url": "http://t/login", "username": "envuser",
-                       "password": "envpass", "verify": ""}
+                       "password": "envpass", "verify": "", "totp": "",
+                       "flow": ""}

@@ -9,8 +9,8 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/orchestration.py` |
-| Lines | 509 (426 non-blank) |
-| SHA-256 | `ef9589769811a4340940d24415a9f537ee5e2a6dfd73bf75bd4db35d387ff876` |
+| Lines | 523 (434 non-blank) |
+| SHA-256 | `023192c46bc6c48294d074a4e067f7b194db926cc7860f13c88e5716f388076c` |
 | Classes | 5 |
 | Module functions | 1 |
 | Public methods | 9 |
@@ -39,7 +39,7 @@ Definition of one pipeline stage.
 |---|---|---|
 | `to_dict` | `def to_dict(self) -> Dict[str, Any]` |  |
 
-### `StageResult` (line 202)
+### `StageResult` (line 216)
 
 Structured outcome of one stage execution.
 
@@ -47,7 +47,7 @@ Structured outcome of one stage execution.
 |---|---|---|
 | `to_dict` | `def to_dict(self) -> Dict[str, Any]` |  |
 
-### `PipelineOrchestrator` (line 224)
+### `PipelineOrchestrator` (line 238)
 
 Runs pipeline stages with isolation, timeout and cancellation.
 

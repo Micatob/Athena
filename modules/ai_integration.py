@@ -60,6 +60,17 @@ class AIProvider(Enum):
     DEEPSEEK = "deepseek"
 
 
+class AIProviderConfigError(ValueError):
+    """``ATHENA_AI_PROVIDER`` names a provider that does not exist.
+
+    Sprint 15: an *explicitly* selected provider must never silently fall
+    back to a different one - the operator gets a clear configuration
+    error instead.  Subclasses ``ValueError`` so existing broad handlers
+    keep working, while callers that must fail loudly can catch it
+    specifically.
+    """
+
+
 #: Per-provider configuration: env var for the key, default model, endpoint.
 AI_PROVIDERS = {
     AIProvider.GEMINI: {
@@ -110,6 +121,211 @@ PROVIDER_PRIORITY: List[AIProvider] = [
     AIProvider.GEMINI, AIProvider.GROQ,
     AIProvider.OPENROUTER, AIProvider.DEEPSEEK,
 ]
+
+
+# ============================================================================
+# UNIFIED PROVIDER INTERFACE
+# ============================================================================
+#
+# Every provider is reached through one small adapter that owns the
+# provider-specific details (endpoint, auth, request shape, response shape).
+# ``AIIntegration`` never branches on the provider itself, so adding or
+# repairing a backend is a one-adapter change with no call-site edits.
+
+#: HTTP statuses that mean "your credentials are wrong" - never failed over.
+AUTH_STATUS = frozenset({401, 403})
+
+#: HTTP statuses that mean "this request / model id is invalid" - never
+#: failed over (a wrong model id is a configuration error, not an outage).
+INVALID_REQUEST_STATUS = frozenset({400, 404, 422})
+
+#: Default request timeout (seconds) for every provider call.
+DEFAULT_AI_TIMEOUT = 30.0
+
+
+class AIProviderRejectedError(RuntimeError):
+    """A provider rejected the request (auth failure / invalid request).
+
+    These are configuration errors: the operator's key or model id is wrong.
+    Athena does **not** fail over to another provider for them - moving the
+    prompt to a different vendor would hide the misconfiguration.
+    """
+
+
+@dataclass
+class ProviderRequest:
+    """Provider-agnostic description of one HTTP request."""
+
+    url: str
+    headers: Dict[str, str] = field(default_factory=dict)
+    params: Dict[str, str] = field(default_factory=dict)
+    payload: Dict[str, Any] = field(default_factory=dict)
+
+
+class ProviderAdapter:
+    """Uniform adapter for one AI provider.
+
+    Subclasses implement :meth:`build_request` and :meth:`extract_response`;
+    key retrieval, model resolution, error classification and timeouts are
+    shared by every provider.
+    """
+
+    def __init__(self, provider: AIProvider):
+        self.provider = provider
+        self.config = AI_PROVIDERS[provider]
+
+    # -- key / model --------------------------------------------------------
+
+    @property
+    def env_var(self) -> str:
+        return self.config["env"]
+
+    def api_key(self, primary_key: str = "") -> str:
+        """Resolve this provider's key (explicit key wins for the instance's
+        own provider, otherwise the provider's env var)."""
+        if primary_key:
+            return primary_key
+        return (_setting(self.env_var) or "").strip()
+
+    def model(self, explicit: str = "") -> str:
+        """Model id for this provider (explicit > per-provider > default)."""
+        return resolve_model(self.provider, explicit)
+
+    # -- request / response -------------------------------------------------
+
+    def build_request(self, model: str, prompt: str, temperature: float,
+                      api_key: str,
+                      agent_id: Optional[str] = None) -> ProviderRequest:
+        raise NotImplementedError
+
+    def extract_response(
+        self, data: Any
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        raise NotImplementedError
+
+    # -- errors -------------------------------------------------------------
+
+    def classify(self, error: BaseException) -> Optional[str]:
+        """Reason when the failure is a non-retryable configuration error."""
+        status = _status_code(error)
+        if status in AUTH_STATUS:
+            return f"authentication rejected (HTTP {status})"
+        if status in INVALID_REQUEST_STATUS:
+            return f"invalid request or model (HTTP {status})"
+        return None
+
+
+class OpenAICompatibleAdapter(ProviderAdapter):
+    """Groq / DeepSeek / OpenRouter: OpenAI ``/chat/completions`` shape."""
+
+    def build_request(self, model: str, prompt: str, temperature: float,
+                      api_key: str,
+                      agent_id: Optional[str] = None) -> ProviderRequest:
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        if self.provider == AIProvider.OPENROUTER:
+            headers.update(_OPENROUTER_ATTRIBUTION_HEADERS)
+            if agent_id:
+                headers["session_id"] = _openrouter_session_id(agent_id)
+        try:
+            headers.update(self.config.get("headers") or {})
+        except Exception:
+            pass
+        return ProviderRequest(
+            url=self.config["endpoint"],
+            headers=headers,
+            payload={
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": temperature,
+                "max_tokens": 2048,
+            },
+        )
+
+    def extract_response(
+        self, data: Any
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        if not isinstance(data, dict):
+            return None, None
+        choices = data.get("choices") or []
+        if not isinstance(choices, list) or not choices:
+            return None, None
+        first = choices[0] if isinstance(choices[0], dict) else {}
+        message = first.get("message") or {}
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):      # gateways may return content parts
+            content = "".join(
+                part.get("text", "") for part in content
+                if isinstance(part, dict) and isinstance(part.get("text", ""), str)
+            )
+        usage = data.get("usage") or {}
+        return (content if isinstance(content, str) else None), usage
+
+
+class GeminiAdapter(ProviderAdapter):
+    """Google Gemini ``generateContent`` shape."""
+
+    def build_request(self, model: str, prompt: str, temperature: float,
+                      api_key: str,
+                      agent_id: Optional[str] = None) -> ProviderRequest:
+        return ProviderRequest(
+            url=self.config["endpoint"].format(model=model),
+            headers={"Content-Type": "application/json"},
+            params={"key": api_key},
+            payload={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": temperature,
+                    "maxOutputTokens": 2048,
+                },
+            },
+        )
+
+    def extract_response(
+        self, data: Any
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        if not isinstance(data, dict):
+            return None, None
+        candidates = data.get("candidates") or []
+        if not isinstance(candidates, list) or not candidates:
+            return None, None
+        first = candidates[0] if isinstance(candidates[0], dict) else {}
+        content = first.get("content") or {}
+        parts = content.get("parts") or [] if isinstance(content, dict) else []
+        # Gemini splits long answers across several parts - join them all
+        # instead of truncating the response at the first part.
+        text = "".join(
+            part.get("text", "") for part in parts
+            if isinstance(part, dict) and isinstance(part.get("text", ""), str)
+        )
+        usage = data.get("usageMetadata") or {}
+        return (text or None), usage
+
+
+#: Adapter per provider (the single place to extend for a new backend).
+PROVIDER_ADAPTERS: Dict[AIProvider, ProviderAdapter] = {
+    AIProvider.GEMINI: GeminiAdapter(AIProvider.GEMINI),
+    AIProvider.GROQ: OpenAICompatibleAdapter(AIProvider.GROQ),
+    AIProvider.OPENROUTER: OpenAICompatibleAdapter(AIProvider.OPENROUTER),
+    AIProvider.DEEPSEEK: OpenAICompatibleAdapter(AIProvider.DEEPSEEK),
+}
+
+
+def adapter_for(provider: AIProvider) -> ProviderAdapter:
+    """The adapter that owns ``provider``'s specifics."""
+    return PROVIDER_ADAPTERS[provider]
+
+
+def _ai_timeout() -> float:
+    """Request timeout (seconds) for provider calls."""
+    try:
+        raw = _setting("ATHENA_AI_TIMEOUT", "")
+        value = float(raw) if raw else DEFAULT_AI_TIMEOUT
+    except (TypeError, ValueError):
+        value = DEFAULT_AI_TIMEOUT
+    return max(5.0, min(300.0, value))
 
 
 def _env_flag_set(name: str) -> bool:
@@ -238,7 +454,14 @@ def resolve_provider(api_key: str = "") -> AIProvider:
         try:
             return AIProvider(explicit)
         except ValueError:
-            pass
+            # Sprint 15: fail closed.  Silently probing another vendor here
+            # would let a typo (e.g. "groqq") run the assessment against a
+            # backend the operator never chose.
+            raise AIProviderConfigError(
+                f"ATHENA_AI_PROVIDER={explicit!r} is not a known provider "
+                f"({', '.join(p.value for p in AIProvider)}); refusing to "
+                "fall back to another provider"
+            ) from None
     if api_key:
         return AIProvider.GEMINI
     available = configured_providers()
@@ -904,10 +1127,15 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
                         max_retries: int = 3) -> Optional[str]:
         """Call the configured LLM provider with automatic failover.
 
-        If the primary provider fails (network error, HTTP error, missing
-        key), the call falls through to the next configured provider
-        (Gemini → Groq → OpenRouter → DeepSeek).  ``last_provider`` reports
-        who answered.
+        If the primary provider fails with a *temporary* error (network
+        error, timeout, HTTP 429/5xx), the call falls through to the next
+        configured provider (Gemini → Groq → OpenRouter → DeepSeek).
+        ``last_provider`` reports who answered.
+
+        Authentication failures (401/403) and invalid requests / unknown
+        model ids (400/404/422) are **not** failed over: they mean the
+        operator's configuration is wrong, and silently moving the prompt to
+        another vendor would hide that.  They are logged instead.
 
         Recovery:
         - Image rejection: retry text-only when the model can't accept images
@@ -933,14 +1161,28 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
         for provider in ordered:
             for attempt in range(max_retries):
                 try:
+                    # Extra transport options are only passed when they carry
+                    # meaning, so the historical call signature stays intact.
+                    extra: Dict[str, Any] = {}
+                    if agent_id:
+                        extra["agent_id"] = agent_id
+                    if context_images:
+                        extra["context_images"] = context_images
                     text = await self._call_llm_provider(
-                        provider, prompt, temperature)
+                        provider, prompt, temperature, **extra)
                     if text is not None:
                         self._last_provider = provider
                         return text
                     # Provider returned None (recoverable failure) - fail over
                     # immediately rather than burning retries on a dead backend.
                     break
+                except AIProviderRejectedError as exc:
+                    # Auth / invalid-request rejection = misconfiguration, not
+                    # an outage: report it and stop instead of quietly sending
+                    # the prompt to a different vendor.
+                    self.logger.warning(
+                        "Aborting LLM provider failover: %s", exc)
+                    return None
                 except Exception as e:
                     msg = str(e).lower()
                     # Image rejection -> retry text-only
@@ -988,8 +1230,9 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
         """
         global _CALL_FAILURES
         config = AI_PROVIDERS[provider]
-        api_key = self.api_key if provider == self.provider \
-            else os.getenv(config["env"], "")
+        adapter = adapter_for(provider)
+        api_key = adapter.api_key(
+            self.api_key if provider == self.provider else "")
         if not api_key:
             return None
 
@@ -1027,6 +1270,18 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
                     _note_provider_failure(provider)
                     return None
                 status = _status_code(e)
+                rejection = adapter.classify(e)
+                if rejection:
+                    # Configuration error (bad key / bad model): reported
+                    # clearly and explicitly NOT failed over to another
+                    # provider - silently moving the prompt elsewhere would
+                    # hide the misconfiguration.
+                    self.logger.warning(
+                        "LLM provider %s rejected the request: %s - check %s "
+                        "and the configured model; no failover",
+                        provider.value, rejection, config["env"])
+                    raise AIProviderRejectedError(
+                        f"{provider.value}: {rejection}")
                 if status == 429:
                     _register_rate_limit(provider, self.logger)
                 retryable = status in RETRYABLE_STATUS
@@ -1057,68 +1312,37 @@ The word "minor" must NOT appear. exploitation_command must be copy-paste ready.
         Returns ``(content, usage)`` where ``usage`` carries provider-reported
         token counts and cost (OpenRouter reports real cost in ``usage.cost``).
 
-        Additions:
-        - OpenRouter sticky sessions: ``session_id`` pinned per agent_id so
-          prompt cache survives between turns.
-        - OpenRouter attribution headers (HTTP-Referer, X-Title).
-        - Provider-reported usage (tokens + cost) extracted from the response.
+        All provider specifics (endpoint, auth, request shape, response shape)
+        live in the provider's adapter; this method only submits the request
+        and normalizes what comes back.
         """
         import httpx
 
-        if config["style"] == "openai":
-            headers = {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            }
-            # OpenRouter attribution + sticky session
-            if provider == AIProvider.OPENROUTER:
-                headers.update(_OPENROUTER_ATTRIBUTION_HEADERS)
-                if agent_id:
-                    headers["session_id"] = _openrouter_session_id(agent_id)
-            try:
-                headers.update(config.get("headers") or {})
-            except Exception:
-                pass
+        adapter = adapter_for(provider)
+        request = adapter.build_request(
+            model=self._model_for(provider), prompt=prompt,
+            temperature=temperature, api_key=api_key, agent_id=agent_id)
+        timeout = _ai_timeout()
+        try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    config["endpoint"],
-                    headers=headers,
-                    json={
-                        "model": self._model_for(provider),
-                        "messages": [{"role": "user",
-                                      "content": prompt}],
-                        "temperature": temperature,
-                        "max_tokens": 2048,
-                    },
-                    timeout=30.0,
+                    request.url,
+                    headers=request.headers,
+                    params=request.params or None,
+                    json=request.payload,
+                    timeout=timeout,
                 )
                 response.raise_for_status()
                 data = response.json()
-                usage = data.get("usage") or {}
-                return data["choices"][0]["message"]["content"], usage
+        except ValueError as exc:        # malformed / empty response body
+            raise AIProviderRejectedError(
+                f"{provider.value}: malformed response body") from exc
 
-        async with httpx.AsyncClient() as client:
-            model_name = self._model_for(provider)
-            response = await client.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{model_name}:generateContent",
-                params={"key": api_key},
-                headers={"Content-Type": "application/json"},
-                json={
-                    "contents": [
-                        {"parts": [{"text": prompt}]}
-                    ],
-                    "generationConfig": {
-                        "temperature": temperature,
-                        "maxOutputTokens": 2048,
-                    },
-                },
-                timeout=30.0,
-            )
-            response.raise_for_status()
-            data = response.json()
-            usage = data.get("usageMetadata") or {}
-            return data["candidates"][0]["content"]["parts"][0]["text"], usage
+        content, usage = adapter.extract_response(data)
+        if content is None:
+            self.logger.debug(
+                "AI provider %s returned no usable content", provider.value)
+        return content, usage
 
     @property
     def enabled(self) -> bool:

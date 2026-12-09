@@ -9,8 +9,8 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/hard_guardrail.py` |
-| Lines | 114 (93 non-blank) |
-| SHA-256 | `28115a81877966b00ba0e4029b06c7ebe42b45a7794807c11bb31e0e868af398` |
+| Lines | 124 (99 non-blank) |
+| SHA-256 | `d3637df57e23a394eb3f08c3f05a8a75f10357f293c010dcf93283e02710d5e2` |
 | Classes | 1 |
 | Module functions | 2 |
 | Public methods | 2 |

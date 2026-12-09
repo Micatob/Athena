@@ -33,8 +33,22 @@ from modules.ai_integration import (
 
 
 @pytest.fixture()
-def ai():
-    return AIIntegration(api_key="test-key")
+def ai(monkeypatch):
+    """Offline AI engine: deterministic methods run, LLM calls never leave.
+
+    The old fixture passed a fake API key but left the transport live, so
+    every test that reached an AI method waited on a real provider timeout
+    when the developer's ``.env`` held keys.  Keep the engine "enabled" so
+    deterministic fallbacks are exercised, but stub the network boundary.
+    Tests that need real parsing monkeypatch ``_call_llm`` themselves.
+    """
+    engine = AIIntegration(api_key="test-key")
+
+    async def _offline(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(engine, "_call_llm", _offline)
+    return engine
 
 
 @pytest.fixture()

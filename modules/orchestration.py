@@ -190,6 +190,20 @@ PIPELINE_STAGES: List[StageSpec] = [
 
 STAGE_BY_KEY: Dict[str, StageSpec] = {s.key: s for s in PIPELINE_STAGES}
 
+#: Bounded AI agent assessment (Sprint 04/05/06).  Registered in the lookup
+#: table so ``run_stage("agent_assessment", ...)`` works, but deliberately
+#: NOT appended to ``PIPELINE_STAGES``: the canonical pipeline order and its
+#: artifact contracts stay exactly as they were.  The agent stage is opt-in
+#: via ``modules.agent_assessment.run_agent_stage``.
+STAGE_BY_KEY["agent_assessment"] = StageSpec(
+    "agent_assessment",
+    "Agent Assessment",
+    "Bounded autonomous investigation loop driven by AI decisions "
+    "over gated, allowlisted tools.",
+    produces=("agent_report",),
+    requires=("engagement",),
+)
+
 
 # ============================================================================
 # ORCHESTRATOR

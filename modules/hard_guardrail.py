@@ -61,6 +61,12 @@ class RoE:
     not_after: str = ""
     max_rps: int = 150
     engagement_id: str = "default"
+    #: URL-path globs to emphasize during crawling/scanning.  Focus is
+    #: advisory: it reorders candidates and never drops anything.
+    focus_paths: List[str] = field(default_factory=list)
+    #: URL-path globs that must not be actively tested (e.g. "/logout").
+    #: Avoid is a hard deny for scan/verification candidate selection.
+    avoid_paths: List[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: Optional[Dict[str, Any]]) -> "RoE":
@@ -73,6 +79,10 @@ class RoE:
             not_after=str(d.get("not_after", "") or ""),
             max_rps=int(d.get("max_rps", 150) or 150),
             engagement_id=str(d.get("engagement_id", "default") or "default"),
+            focus_paths=_url_path_rules(
+                d.get("focus_paths", d.get("focus", []))),
+            avoid_paths=_url_path_rules(
+                d.get("avoid_paths", d.get("avoid", []))),
         )
 
     def _excluded(self, target: str) -> str:

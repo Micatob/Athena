@@ -167,8 +167,8 @@ class TestCoverageStage:
                              username="op", authenticated=True,
                              cookies={"sid": "v"}, verified_by="markers")
 
-        async def fake_login(url, user, pw, verify_markers=(), verify_url=""):
-            assert pw == "s3cret"
+        async def fake_auth(settings, verify_url="", fetch=None, post=None):
+            assert settings.get("password") == "s3cret"
             return authed
 
         crawled = HeadlessResult(
@@ -179,7 +179,7 @@ class TestCoverageStage:
         async def _done(value):
             return value
 
-        monkeypatch.setattr(athena, "login_with_credentials", fake_login)
+        monkeypatch.setattr(athena, "authenticate", fake_auth)
         monkeypatch.setattr(
             athena, "headless_crawl",
             lambda seeds, config=None, auth=None: _done(crawled))

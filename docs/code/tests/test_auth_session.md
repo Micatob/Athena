@@ -9,8 +9,8 @@
 | Stat | Value |
 |---|---|
 | Source | `tests/test_auth_session.py` |
-| Lines | 238 (179 non-blank) |
-| SHA-256 | `361c04f9db154edffc1adc5f583b06bd528fd49ad3d0d48958a769e39069726b` |
+| Lines | 239 (180 non-blank) |
+| SHA-256 | `5d5f144c75359afcb7bf702eabd609370389b9d3500988f2d3fcb93d76ca3aff` |
 | Classes | 5 |
 | Module functions | 0 |
 | Public methods | 18 |

@@ -1067,6 +1067,58 @@ def build_sarif(target: Any, vulnerabilities: Any) -> Dict[str, Any]:
     }
 
 
+def agent_finding_to_vuln(finding: Dict[str, Any]) -> Dict[str, Any]:
+    """Shape one agent ``Finding`` dict for the existing report pipeline.
+
+    Deterministic and redacting: no CVE ids, no manufactured scores - only
+    fields the finding model already carries.  The validation state is made
+    explicit (``verified`` / ``assessment_label`` and a description prefix)
+    so a report can never present an unverified agent observation as a
+    confirmed vulnerability.  Secrets are redacted defensively.
+    """
+    try:
+        from modules.findings import SecretRedactor
+        redact = SecretRedactor.redact
+    except Exception:  # pragma: no cover
+        def redact(text: Any) -> str:
+            return str(text or "")
+    if not isinstance(finding, dict):
+        return {}
+    state = str(finding.get("state") or "discovered")
+    metadata = finding.get("metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    verified = state == "confirmed"
+    label = str(metadata.get("assessment_label") or "").strip().lower()
+    if label not in ("suspected", "inconclusive"):
+        label = "confirmed" if verified else "suspected"
+    title = redact(str(finding.get("title") or "Agent observation"))[:200]
+    description = redact(str(finding.get("description") or ""))[:4000]
+    # Visible distinction in every rendered format: validated vs unverified.
+    prefix = (f"[Agent assessment - validated] " if verified
+              else f"[Agent assessment - unverified: {label}] ")
+    return {
+        "type": title,
+        "severity": str(finding.get("severity") or "info").upper(),
+        "url": redact(str(finding.get("affected_asset") or ""))[:500],
+        "description": prefix + description,
+        "impact": redact(str(finding.get("impact") or ""))[:2000],
+        "remediation": redact(str(finding.get("remediation") or ""))[:2000],
+        "verified": verified,
+        "assessment_label": label,
+        "state": state,
+        # Sprint 14: latest deterministic verification verdict ("" = never
+        # evaluated).  Lets a report distinguish supported / insufficient /
+        # contradicted / confirmed without overstating anything.
+        "verification_status": str(
+            (metadata.get("verification_status") or ""))[:40],
+        "evidence_ids": [str(e) for e in
+                         (finding.get("evidence_ids") or [])][:20],
+        "source": "agent_assessment",
+        "finding_id": str(finding.get("id") or ""),
+        "id": str(finding.get("id") or ""),
+    }
+
+
 class ReportGenerator:
     """Professional report generator focused on security auditing and remediation."""
 
@@ -1097,6 +1149,16 @@ class ReportGenerator:
         all_vulns = results.get('vulnerabilities', []) or []
         if not isinstance(all_vulns, list):
             all_vulns = []
+        # Sprint 12: autonomous assessment findings join the same pipeline,
+        # but only when explicitly supplied - without this key existing
+        # reports are generated exactly as before (backward compatible).
+        agent_findings = results.get('agent_findings') or []
+        if isinstance(agent_findings, list) and agent_findings:
+            all_vulns = list(all_vulns) + [
+                agent_finding_to_vuln(f) for f in agent_findings
+                if isinstance(f, dict)]
+            # Exports (SARIF/CSV) read results['vulnerabilities'] later.
+            results['vulnerabilities'] = all_vulns
         deduped_vulns = self._dedup_vulnerabilities(all_vulns)
         filtered_vulns = deduped_vulns[:self.MAX_REPORT_FINDINGS]
 

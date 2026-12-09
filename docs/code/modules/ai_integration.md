@@ -9,11 +9,11 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/ai_integration.py` |
-| Lines | 2379 (1838 non-blank) |
-| SHA-256 | `d0e9f27fb2b15d993ddf7d73f90406aa18d88b67d04c94aa09394527c34c1fab` |
-| Classes | 10 |
-| Module functions | 16 |
-| Public methods | 29 |
+| Lines | 2603 (1977 non-blank) |
+| SHA-256 | `d8c82b1b9527f4463493f5820a435deaeffc186f9ff2d179320e8b5de0c79eed` |
+| Classes | 16 |
+| Module functions | 17 |
+| Public methods | 39 |
 
 ## Athena-internal imports
 
@@ -39,7 +39,58 @@ Types of correlation the AI can perform.
 
 Supported LLM backends.  Gemini has its own shape; Groq, DeepSeek and OpenRouter are OpenAI-compatible (DeepSeek's key was previously read but never used - the call was hardcoded to Gemini).
 
-### `AthenaBudgetState` (line 372)
+### `AIProviderConfigError` (line 63)
+
+**Bases:** `ValueError`
+
+``ATHENA_AI_PROVIDER`` names a provider that does not exist.
+
+### `AIProviderRejectedError` (line 146)
+
+**Bases:** `RuntimeError`
+
+A provider rejected the request (auth failure / invalid request).
+
+### `ProviderRequest` (line 156)
+
+Provider-agnostic description of one HTTP request.
+
+### `ProviderAdapter` (line 165)
+
+Uniform adapter for one AI provider.
+
+| Method | Signature | Summary |
+|---|---|---|
+| `env_var` *(property)* | `def env_var(self) -> str` |  |
+| `api_key` | `def api_key(self, primary_key: str='') -> str` | Resolve this provider's key (explicit key wins for the instance's own provider, otherwise the provider's env var). |
+| `model` | `def model(self, explicit: str='') -> str` | Model id for this provider (explicit > per-provider > default). |
+| `build_request` | `def build_request(self, model: str, prompt: str, temperature: float, api_key: str, agent_id: Optional[str]=None) -> ProviderRequest` |  |
+| `extract_response` | `def extract_response(self, data: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]` |  |
+| `classify` | `def classify(self, error: BaseException) -> Optional[str]` | Reason when the failure is a non-retryable configuration error. |
+
+### `OpenAICompatibleAdapter` (line 218)
+
+**Bases:** `ProviderAdapter`
+
+Groq / DeepSeek / OpenRouter: OpenAI ``/chat/completions`` shape.
+
+| Method | Signature | Summary |
+|---|---|---|
+| `build_request` | `def build_request(self, model: str, prompt: str, temperature: float, api_key: str, agent_id: Optional[str]=None) -> ProviderRequest` |  |
+| `extract_response` | `def extract_response(self, data: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]` |  |
+
+### `GeminiAdapter` (line 267)
+
+**Bases:** `ProviderAdapter`
+
+Google Gemini ``generateContent`` shape.
+
+| Method | Signature | Summary |
+|---|---|---|
+| `build_request` | `def build_request(self, model: str, prompt: str, temperature: float, api_key: str, agent_id: Optional[str]=None) -> ProviderRequest` |  |
+| `extract_response` | `def extract_response(self, data: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]` |  |
+
+### `AthenaBudgetState` (line 595)
 
 Tracks LLM spend and turn budget for a scan session.
 
@@ -49,7 +100,7 @@ Tracks LLM spend and turn budget for a scan session.
 | `turn_fraction` *(property)* | `def turn_fraction(self) -> float` |  |
 | `check_budget` | `def check_budget(self) -> Tuple[bool, Optional[str]]` |  |
 
-### `AthenaBudgetManager` (line 415)
+### `AthenaBudgetManager` (line 638)
 
 Manages LLM budget across providers and agents.
 
@@ -59,9 +110,9 @@ Manages LLM budget across providers and agents.
 | `is_stopped` | `def is_stopped(self) -> bool` |  |
 | `is_paused` | `def is_paused(self) -> bool` |  |
 
-### `AthenaCompactionConfig` (line 442)
+### `AthenaCompactionConfig` (line 665)
 
-### `AthenaContextCompactor` (line 452)
+### `AthenaContextCompactor` (line 675)
 
 Context-window overflow recovery via compaction.
 
@@ -72,7 +123,7 @@ Context-window overflow recovery via compaction.
 | `record_compaction` | `def record_compaction(self, agent_id: str) -> None` |  |
 | `reset_cycle` | `def reset_cycle(self, agent_id: str) -> None` |  |
 
-### `AIStatement` (line 660)
+### `AIStatement` (line 883)
 
 One AI-generated statement with explicit reasoning type.
 
@@ -80,7 +131,7 @@ One AI-generated statement with explicit reasoning type.
 |---|---|---|
 | `to_dict` | `def to_dict(self) -> Dict[str, Any]` |  |
 
-### `AICorrelationResult` (line 685)
+### `AICorrelationResult` (line 908)
 
 Result of an AI correlation operation.
 
@@ -88,7 +139,7 @@ Result of an AI correlation operation.
 |---|---|---|
 | `to_dict` | `def to_dict(self) -> Dict[str, Any]` |  |
 
-### `AIIntegration` (line 709)
+### `AIIntegration` (line 932)
 
 AI integration layer for Athena.
 
@@ -116,6 +167,7 @@ AI integration layer for Athena.
 
 | Function | Signature | Summary |
 |---|---|---|
+| `adapter_for` | `def adapter_for(provider: AIProvider) -> ProviderAdapter` | The adapter that owns ``provider``'s specifics. |
 | `extract_json` | `def extract_json(text: str) -> Any` | Parse an LLM response that may wrap JSON in markdown fences. |
 | `configured_providers` | `def configured_providers() -> List[AIProvider]` | All providers that have a key present. |
 | `resolve_provider` | `def resolve_provider(api_key: str='') -> AIProvider` | Determine which provider to use. |

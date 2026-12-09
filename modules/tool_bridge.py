@@ -249,11 +249,38 @@ def parse_nuclei_jsonl(raw: str, target: str) -> List[Dict[str, Any]]:
     return findings
 
 
-async def _run_process(argv: Sequence[str], timeout: float
+#: Sprint 10: hard cap on bytes captured per output stream.  Anything beyond
+#: the cap is drained and discarded, so a chatty tool can never exhaust
+#: memory while the process itself is never left blocked on a full pipe.
+MAX_OUTPUT_BYTES = int(os.getenv('ATHENA_TOOL_MAX_OUTPUT', '')
+                       or (2 * 1024 * 1024))
+#: Grace period between terminate() and escalate-to-kill() when stopping a
+#: child on timeout/cancellation.
+_TERMINATE_GRACE_S = 2.0
+
+
+async def _run_process(argv: Sequence[str], timeout: float,
+                       max_output_bytes: Optional[int] = None
                        ) -> Dict[str, Any]:
-    """Run argv with no shell; capture output; enforce a wall-clock timeout."""
-    started = asyncio.get_event_loop().time()
-    stdout, stderr, returncode = b'', b'', -1
+    """Run argv with no shell; bounded capture; enforceable wall-clock timeout.
+
+    Sprint 10 hardening:
+      * stdout/stderr stream into buffers capped at ``max_output_bytes``
+        (default ``MAX_OUTPUT_BYTES``); surplus is drained and discarded -
+        bounded memory, no blocked pipes; the result flags
+        ``output_truncated`` when the cap clipped a stream;
+      * on timeout the child is ``terminate()``d first, escalated to
+        ``kill()`` if it refuses to exit, then reaped - no orphans;
+      * if the awaiting task is cancelled (job cancellation / stage
+        timeout), the child is stopped the same way and the cancellation
+        propagates - it is never swallowed;
+      * the result records the outcome: completed (returncode), timed out
+        (``timeout``) or failed to start (``failed_to_start``).
+    """
+    loop = asyncio.get_event_loop()
+    started = loop.time()
+    cap = max(0, int(MAX_OUTPUT_BYTES if max_output_bytes is None
+                     else max_output_bytes))
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -264,29 +291,82 @@ async def _run_process(argv: Sequence[str], timeout: float
         return {'ok': False, 'stdout': '', 'stderr': str(exc),
                 'returncode': None,
                 'duration_s': 0.0, 'failed_to_start': True}
-    try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(),
-                                                timeout=timeout)
-    except asyncio.TimeoutError:
+
+    out_buf = bytearray()
+    err_buf = bytearray()
+    truncated = {'stdout': False, 'stderr': False}
+
+    async def _pump(stream, buf, key: str) -> None:
+        while True:
+            chunk = await stream.read(65536)
+            if not chunk:
+                return
+            room = cap - len(buf)
+            if room > 0:
+                buf.extend(chunk[:room])
+            if len(chunk) > room:
+                truncated[key] = True
+
+    async def _stop_process() -> None:
+        """terminate -> grace poll -> escalate to kill -> reap.
+
+        Never raises; safe to call while the current task is itself being
+        cancelled.  The synchronous kill after the poll guarantees no child
+        survives us even if every await gets interrupted.
+        """
         try:
-            proc.kill()
+            if proc.returncode is None:
+                proc.terminate()
+        except Exception:  # pragma: no cover - already dead
+            pass
+        deadline = loop.time() + _TERMINATE_GRACE_S
+        while proc.returncode is None and loop.time() < deadline:
+            try:
+                await asyncio.sleep(0.05)
+            except (asyncio.CancelledError, Exception):
+                break
+        try:
+            if proc.returncode is None:
+                proc.kill()
         except Exception:  # pragma: no cover - already dead
             pass
         try:
-            await proc.wait()
-        except Exception:  # pragma: no cover
+            if proc.returncode is None:
+                await asyncio.wait_for(asyncio.shield(proc.wait()),
+                                       timeout=1.0)
+        except Exception:
+            # asyncio's child watcher still reaps a killed child.
             pass
+
+    async def _drain() -> int:
+        await asyncio.gather(_pump(proc.stdout, out_buf, 'stdout'),
+                             _pump(proc.stderr, err_buf, 'stderr'))
+        return int(await proc.wait())
+
+    any_truncated = lambda: truncated['stdout'] or truncated['stderr']
+    try:
+        returncode = await asyncio.wait_for(_drain(), timeout=timeout)
+    except asyncio.TimeoutError:
+        await _stop_process()
         return {'ok': False, 'stdout': '', 'stderr': 'timeout',
                 'returncode': None,
-                'duration_s': asyncio.get_event_loop().time() - started,
-                'timeout': True}
-    returncode = proc.returncode
+                'duration_s': loop.time() - started,
+                'timeout': True,
+                'output_truncated': any_truncated()}
+    except asyncio.CancelledError:
+        # Owner was cancelled: stop the child, then keep propagating.
+        await _stop_process()
+        raise
+    except Exception:
+        await _stop_process()
+        raise
     return {
         'ok': returncode == 0,
-        'stdout': (stdout or b'').decode('utf-8', 'replace'),
-        'stderr': (stderr or b'').decode('utf-8', 'replace'),
+        'stdout': bytes(out_buf).decode('utf-8', 'replace'),
+        'stderr': bytes(err_buf).decode('utf-8', 'replace'),
         'returncode': returncode,
-        'duration_s': asyncio.get_event_loop().time() - started,
+        'duration_s': loop.time() - started,
+        'output_truncated': any_truncated(),
     }
 
 

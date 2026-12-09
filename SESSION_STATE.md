@@ -1617,3 +1617,94 @@ detection becomes an evidenced proof - or honestly stays a lead.
 - Commit pathspec (add the new files to the previous list):
   `git commit -m "..." -- athena.py README.md SESSION_STATE.md modules/reporting.py modules/ai_integration.py modules/athena_agent_integration.py modules/graph_lite.py modules/graphql_sec.py modules/hard_guardrail.py modules/js_recon.py modules/origin_discovery.py modules/recon_orchestrator.py modules/serialized_scan.py modules/settings_registry.py modules/subdomain_takeover.py modules/supply_chain_recon.py modules/tls_scan.py modules/vhost_sni.py modules/vulnerability_scanner.py modules/verification/reverify.py modules/exploitation_runner.py tests/test_remediation_kb.py tests/test_cve_mapper.py tests/test_omega_fusion.py tests/test_exploitation_runner.py tests/test_false_positive_hardening.py tests/test_verification_edge.py`
   (`modules/logging_config.py` is NOT mine - keep it out.)
+
+---
+
+# Athena Session - 2026-10-28/29 (donor rejection + VS Code agent + athena.py cancel/SSE/SARIF)
+
+## Status: UNCOMMITTED — nothing pushed, GitHub account suspended
+
+## 1. Donor projects examined and REJECTED (both deleted)
+
+**shannon-main** (deleted): TypeScript/Node.js (pnpm/Turborepo), Docker + Temporal orchestration + ephemeral workers, white-box SAST + live exploitation ("no exploit, no report"), AGPL-3.0 copyleft. Cannot import into Python athena; different architecture; legal incompatibility. Downgrade — disregarded.
+
+**pentagi-main** (deleted): Go backend + React/TypeScript frontend, Docker Compose with 10+ services (PostgreSQL+pgvector, Neo4j, Graphiti, Langfuse, VictoriaMetrics, Jaeger, Loki, ClickHouse, Redis, MinIO), multi-agent autonomous pentest platform with 20+ tools in Docker sandboxes. MIT core + EULA + commercial Enterprise tier. Cannot import Go/TS into Python athena; heavy infra vs athena's zero-external-deps design. Downgrade — disregarded.
+
+**Result:** Nothing from either folder was merged. athena stands on its own.
+
+## 2. athena.py enhancements (all added, all compile, tests green)
+
+### New infrastructure (after `JOBS`/`_JOBS_LOCK`, ~line 4131)
+- `_CANCELLED: Set[str]` — job IDs marked for cooperative cancellation
+- `_CURRENT_JOB_ID: Optional[str]` — job currently executing in `_run_background_scan`
+- `_PROGRESS_SUBSCRIBERS: Dict[str, List[queue.Queue[str]]]` + `_PROGRESS_LOCK` — SSE fan-out
+- `ScanCancelled` exception class
+- `is_cancelled(job_id)`, `cancel_job(job_id)`, `clear_cancelled(job_id)` — cancel state
+- `_notify_progress(job_id, status, detail)` — fan-out to SSE subscribers (never raises)
+- `_subscribe_progress(job_id)` / `_unsubscribe_progress(job_id, q)` — SSE subscription mgmt
+- `check_cancelled()` — raises `ScanCancelled` if current job was cancelled
+
+### `_run_background_scan` (rewritten)
+- Notifies `RUNNING` via SSE at start, `COMPLETE`/`FAILED`/`CANCELLED` at end
+- Checks `is_cancelled(job_id)` before marking complete; returns early if cancelled
+- Catches `ScanCancelled` separately from generic exceptions
+- `finally` clears `_CURRENT_JOB_ID`
+
+### `run_scan_session` — `check_cancelled()` inserted at every stage boundary
+- WAF gate, discovery, recon pack, vulnerability scan, bruteforce, enumeration, CVE mapping, AI analysis
+- Cancelled jobs stop mid-stage at the next checkpoint instead of running to completion
+
+### Flask REST API (new endpoints)
+- `POST /scan/cancel/<job_id>` — auth-gated, marks job CANCELLED, returns 202 or 404
+- `GET /scan/progress/<job_id>` — auth-gated SSE `text/event-stream` with heartbeat + terminal-state auto-close
+- `POST /scan/url?sarif=1` — per-URL SARIF 2.1.0 push via `modules.reporting.build_sarif(url, findings)`, returns `application/sarif+json` with `Content-Disposition` attachment
+
+### Imports added
+- `queue` module imported in athena.py
+
+## 3. VS Code extension — rebuilt in TypeScript (`vscode/src/`)
+
+Old JS files (`extension.js`, `api.js`) removed. New TS files:
+- `tsconfig.json` — CommonJS, ES2020, strict, outDir `out/`, rootDir `src/`
+- `package.json` — name `athena-pentest-agent`, vscode ^1.80.0, 10 commands, `athena.*` settings, `athenaScanHistory` tree view, `problemMatchers`
+- `src/api.ts` — `AthenaApi` class: health, scan, scanUrl, scanUrlSarif (?sarif=1), status, jobs, scans, scanDetail, exportScan, engagements, sessions, findings, attackPath; `getHeaders()`, `getBaseUrl()`; `AthenaApiError`
+- `src/agent.ts` — `AthenaAgent`: startApiServer (spawns `python athena.py --api`), scanTarget/scanSelection/scanWorkspace/scanUrlSarif, SSE progress stream (`startProgressStream`/`stopProgressStream`, replaces 3s polling), stopScan (calls `POST /scan/cancel/<job_id>`), openResults/openScanHistory/exportSarif/toggleAutoScan, `pushFindingsToProblems` (diagnostics to Problems panel), auto-scan on file save, `discoverWorkspaceTargets` (URL/IP/host regex scan of open editors)
+- `src/extension.ts` — activation, 10 commands registered, tree view `athenaScanHistory`, config change listener, auto-scan on save, `athena:apiOnline` context, `athena.viewResults`/`athena.openScanDetail` commands
+- `src/scanTree.ts` — `ScanHistoryTreeProvider` + `ScanHistoryItem` + `ScanFindingsTreeProvider`
+- `src/sarif.ts` — `SarifConverter` (findings <-> SARIF results), `SarifProblemPanel` (diagnostics collection)
+- `src/resultsPanel.ts` — `ResultsPanel` webview with severity badges, verified/unverified tags, raw JSON
+
+**Verification:** `npx tsc -p ./` — zero errors, 6 compiled `.js` files in `vscode/out/`
+
+## 4. Tests
+- Full suite: **1292 passed, 1 skipped** (pre-existing skip)
+- `tests/test_module_docs.py` — regenerated docs via `python scripts/gen_module_docs.py` (2 docs written: athena.md, README.md), all pass
+
+## 5. Live scan (operator ran)
+- `python athena.py -t nacosogitech.com.ng -m discovery` — completed successfully
+- WAF gate: ModSecurity detected, stealth ON; 15 open ports; 24 subdomains; tech: Apache, PHP 8.0.30, ModSecurity, cPanel; 12 admin panels; directory listings at `/admin/`, `/.well-known/`, `/assets/`; Athena recon pack 19 findings; attack graph 580 nodes; enumeration POP3/IMAP/SMTP; AI analysis via gemini→groq→openrouter; HTML report `report_nacosogitech.com.ng.html` generated
+- `ConnectionResetError (WinError 10054)` messages are benign Windows asyncio noise
+- sqlmap/dalfox NOT run — they need `-m vuln` or `-m full`, not `-m discovery`
+- Headless Chromium skipped (binaries missing; `playwright install chromium` optional)
+
+## 6. VS Code Marketplace / Open VSX publishing — BLOCKED
+- **Open VSX** requires GitHub OAuth — operator's GitHub is suspended, cannot publish
+- **Microsoft Marketplace** requires a Microsoft account (separate from GitHub) — that's the path if no GitHub
+- `.vsix` not built yet: `ovsx` needs a PAT; `npx @vscode/vsce package` timed out; `node node_modules/@vscode/vsce/out/main.js package` ran but no `.vsix` confirmed
+- The extension is a *client* — users still run `python athena.py --api` locally on `http://127.0.0.1:5000`; the extension connects to it. No way around the Python server without hosting Athena as a web service (bigger project)
+
+## 7. Git state
+- Working tree: uncommitted changes (athena.py, vscode/*, docs/code/*)
+- Nothing committed (operator's GitHub inactive)
+- `.env` gitignored; real API keys never committed
+- `shannon-main` and `pentagi-main` deleted from working tree
+
+## 8. Resume steps
+1. Decide whether to commit the uncommitted changes (paths: athena.py, vscode/, docs/code/)
+2. Build `.vsix`: try `cd vscode && npx vsce package` or `node node_modules/@vscode/vsce/out/main.js package`
+3. Publish: needs Microsoft account (Marketplace) or unsuspended GitHub (Open VSX)
+4. Manual install path: `code --install-extension athena-pentest-agent-*.vsix`
+5. Test: `python athena.py --api`, open repo in VS Code, `F5`, `Ctrl+Shift+P` → `Athena: Scan Target`
+
+## Live proof target
+- `nacosogitech.com.ng` (131.153.148.82, cPanel shared hosting, ModSecurity WAF) — discovery scan completed, report generated

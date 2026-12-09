@@ -10,7 +10,7 @@
 |---|---|
 | Source | `tests/test_headless_crawl.py` |
 | Lines | 227 (180 non-blank) |
-| SHA-256 | `be4317da419cb8453947c523a1a993951ba5c4fd42b9f75c877a6ccf5be2d480` |
+| SHA-256 | `ba85d852d2b283022596d36d2ab7c87e8c75383dfc10bc4f0787efe1321b3365` |
 | Classes | 3 |
 | Module functions | 0 |
 | Public methods | 12 |

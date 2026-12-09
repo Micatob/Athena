@@ -1,72 +1,95 @@
 {
-  "name": "athena-pentest",
+  "name": "athena-pentest-agent",
   "displayName": "Athena Pentest Agent",
-  "description": "Run Athena Security Suite scans from VS Code. Athena as an in-editor pentesting agent.",
-  "version": "1.0.0",
+  "description": "Athena Security Suite as an in-editor autonomous pentesting agent. Runs scans, surfaces findings in the Problems panel, and tracks scan history.",
+  "version": "2.0.0",
   "publisher": "athena",
+  "author": "Athena Security Suite",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.80.0"
   },
-  "categories": [
-    "Testing",
-    "Security"
-  ],
+  "categories": ["Testing", "Security", "Linters"],
+  "keywords": ["pentest", "security", "scanner", "athena", "vulnerability", "sarif"],
   "activationEvents": [
     "onCommand:athena.startApiServer",
+    "onCommand:athena.scanTarget",
     "onCommand:athena.scanSelection",
-    "onCommand:athena.scanInput",
-    "onCommand:athena.openResults"
+    "onCommand:athena.scanWorkspace",
+    "onCommand:athena.openResults",
+    "onCommand:athena.openScanHistory",
+    "onCommand:athena.stopScan",
+    "onCommand:athena.exportSarif",
+    "onCommand:athena.toggleAutoScan",
+    "onView:athenaScanHistory"
   ],
-  "main": "./src/extension.js",
+  "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
         "command": "athena.startApiServer",
         "title": "Athena: Start API Server",
-        "category": "Athena"
+        "category": "Athena",
+        "icon": "$(play)"
+      },
+      {
+        "command": "athena.scanTarget",
+        "title": "Athena: Scan Target (enter URL/IP)",
+        "category": "Athena",
+        "icon": "$(target)"
       },
       {
         "command": "athena.scanSelection",
         "title": "Athena: Scan Selected Target",
-        "category": "Athena"
+        "category": "Athena",
+        "icon": "$(target)"
       },
       {
-        "command": "athena.scanInput",
-        "title": "Athena: Scan Target (enter URL/IP)",
-        "category": "Athena"
+        "command": "athena.scanUrlSarif",
+        "title": "Athena: Scan Single URL (SARIF → Problems)",
+        "category": "Athena",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "athena.scanWorkspace",
+        "title": "Athena: Scan Workspace Targets",
+        "category": "Athena",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "athena.stopScan",
+        "title": "Athena: Stop Active Scan",
+        "category": "Athena",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "athena.openResults",
         "title": "Athena: Open Last Results",
-        "category": "Athena"
+        "category": "Athena",
+        "icon": "$(report)"
+      },
+      {
+        "command": "athena.openScanHistory",
+        "title": "Athena: Open Scan History",
+        "category": "Athena",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "athena.exportSarif",
+        "title": "Athena: Export Last Results as SARIF",
+        "category": "Athena",
+        "icon": "$(export-file)"
+      },
+      {
+        "command": "athena.toggleAutoScan",
+        "title": "Athena: Toggle Auto-Scan on File Save",
+        "category": "Athena",
+        "icon": "$(robot)"
       }
     ],
-    "menus": {
-      "editor/context": [
-        {
-          "command": "athena.scanSelection",
-          "when": "editorTextFocus && editorHasSelection",
-          "group": "athena"
-        }
-      ],
-      "commandPalette": [
-        {
-          "command": "athena.startApiServer",
-          "when": "true"
-        },
-        {
-          "command": "athena.scanInput",
-          "when": "true"
-        },
-        {
-          "command": "athena.openResults",
-          "when": "true"
-        }
-      ]
-    },
     "configuration": {
       "type": "object",
-      "title": "Athena configuration",
+      "title": "Athena Pentest Agent configuration",
       "properties": {
         "athena.apiUrl": {
           "type": "string",
@@ -76,7 +99,8 @@
         "athena.apiKey": {
           "type": "string",
           "default": "",
-          "description": "X-API-KEY for Athena API (set REQUIRE_API_KEY=true in Athena .env)"
+          "description": "X-API-KEY for Athena API (set REQUIRE_API_KEY=true in Athena .env)",
+          "isSecret": true
         },
         "athena.pythonPath": {
           "type": "string",
@@ -96,11 +120,112 @@
         },
         "athena.output": {
           "type": "string",
-          "enum": ["html", "json", "csv", "sarif", "all"],
+          "enum": ["json", "html", "csv", "sarif", "all"],
           "default": "json",
           "description": "Default output format"
+        },
+        "athena.autoScan": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically scan a target when a file containing a URL/IP is saved"
+        },
+        "athena.problemPanel": {
+          "type": "boolean",
+          "default": true,
+          "description": "Push confirmed findings to the VS Code Problems panel (SARIF)"
+        },
+        "athena.safeMode": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run Athena in safe mode (no destructive actions)"
         }
       }
-    }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "athena.scanSelection",
+          "when": "editorTextFocus && editorHasSelection",
+          "group": "athena",
+          "icon": "$(target)"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "athena.startApiServer",
+          "when": "true"
+        },
+        {
+          "command": "athena.scanSelection",
+          "when": "true"
+        },
+        {
+          "command": "athena.scanUrlSarif",
+          "when": "true"
+        },
+        {
+          "command": "athena.scanWorkspace",
+          "when": "true"
+        },
+        {
+          "command": "athena.stopScan",
+          "when": "true"
+        },
+        {
+          "command": "athena.openResults",
+          "when": "true"
+        },
+        {
+          "command": "athena.openScanHistory",
+          "when": "true"
+        },
+        {
+          "command": "athena.exportSarif",
+          "when": "true"
+        },
+        {
+          "command": "athena.toggleAutoScan",
+          "when": "true"
+        }
+      ]
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "athenaScanHistory",
+          "name": "Athena Scan History",
+          "when": "athena:apiOnline",
+          "icon": "$(graph-left)"
+        }
+      ]
+    },
+    "problemMatchers": [
+      {
+        "name": "athena-sarif",
+        "owner": "athena",
+        "source": "athena",
+        "applyTo": "allDocuments",
+        "fileLocation": ["absolute"],
+        "pattern": [
+          {
+            "regexp": "^$",
+            "file": 1,
+            "location": 2,
+            "message": 3
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@vscode/vsce": "^2.25.0",
+    "typescript": "^5.4.0"
   }
 }

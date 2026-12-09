@@ -9,8 +9,8 @@
 | Stat | Value |
 |---|---|
 | Source | `tests/test_ai_integration.py` |
-| Lines | 1009 (828 non-blank) |
-| SHA-256 | `9b2a52e667eb567711ed9436df0603147e58adcca61db58d504282effdfc2c97` |
+| Lines | 1023 (837 non-blank) |
+| SHA-256 | `1567ebd2f7cf750a68f1b0cf0cdb22e39a84afc0e9b23f6ef8f0e2c2d03f5aa9` |
 | Classes | 23 |
 | Module functions | 3 |
 | Public methods | 65 |
@@ -22,7 +22,7 @@
 
 ## Classes
 
-### `TestAIReasoningType` (line 87)
+### `TestAIReasoningType` (line 101)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -31,20 +31,20 @@
 | `test_hypothesis_value` | `def test_hypothesis_value(self)` |  |
 | `test_recommendation_value` | `def test_recommendation_value(self)` |  |
 
-### `TestAIStatement` (line 101)
+### `TestAIStatement` (line 115)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_to_dict` | `def test_to_dict(self)` |  |
 | `test_default_timestamp` | `def test_default_timestamp(self)` |  |
 
-### `TestAICorrelationResult` (line 125)
+### `TestAICorrelationResult` (line 139)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_to_dict` | `def test_to_dict(self)` |  |
 
-### `TestAICorrelation` (line 141)
+### `TestAICorrelation` (line 155)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -52,34 +52,34 @@
 | `test_correlation_preserves_unique` | `async def test_correlation_preserves_unique(self, ai, sample_findings)` |  |
 | `test_correlation_with_engagement_filter` | `async def test_correlation_with_engagement_filter(self, ai, sample_findings)` |  |
 
-### `TestPriorityScoring` (line 162)
+### `TestPriorityScoring` (line 176)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_critical_higher_than_medium` | `async def test_critical_higher_than_medium(self, ai)` |  |
 | `test_confirmed_higher_than_discovered` | `async def test_confirmed_higher_than_discovered(self, ai)` |  |
 
-### `TestAttackPathAnalysis` (line 181)
+### `TestAttackPathAnalysis` (line 195)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_finds_confirmed_paths` | `async def test_finds_confirmed_paths(self, ai)` |  |
 | `test_finds_potential_paths` | `async def test_finds_potential_paths(self, ai)` |  |
 
-### `TestReportNarrative` (line 211)
+### `TestReportNarrative` (line 225)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_deterministic_narrative` | `def test_deterministic_narrative(self, ai)` |  |
 
-### `TestLLMPayloadRedaction` (line 230)
+### `TestLLMPayloadRedaction` (line 244)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_redacted_for_llm_never_leaks_values` | `def test_redacted_for_llm_never_leaks_values(self, ai)` |  |
 | `test_redacted_for_llm_preserves_context` | `def test_redacted_for_llm_preserves_context(self, ai)` |  |
 
-### `TestProviderResolution` (line 250)
+### `TestProviderResolution` (line 264)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -92,20 +92,20 @@
 | `test_explicit_model_overrides` | `def test_explicit_model_overrides(self, monkeypatch)` |  |
 | `test_configured_providers_reflects_env` | `def test_configured_providers_reflects_env(self, monkeypatch)` |  |
 
-### `_FakeResponse` (line 331)
+### `_FakeResponse` (line 345)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `raise_for_status` | `def raise_for_status(self)` |  |
 | `json` | `def json(self)` |  |
 
-### `_FakeAsyncClient` (line 342)
+### `_FakeAsyncClient` (line 356)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `post` | `def post(self, url, headers=None, params=None, json=None, timeout=None)` |  |
 
-### `TestLLMTransport` (line 362)
+### `TestLLMTransport` (line 376)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -116,7 +116,7 @@
 | `test_failover_reaches_openrouter_after_groq` | `async def test_failover_reaches_openrouter_after_groq(self, monkeypatch)` |  |
 | `test_disabled_engine_never_calls` | `async def test_disabled_engine_never_calls(self, monkeypatch)` |  |
 
-### `TestLLMFailover` (line 473)
+### `TestLLMFailover` (line 487)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -125,7 +125,7 @@
 | `test_all_providers_fail_returns_none` | `async def test_all_providers_fail_returns_none(self, monkeypatch)` |  |
 | `test_transport_error_triggers_failover` | `async def test_transport_error_triggers_failover(self, monkeypatch)` |  |
 
-### `TestJSONExtraction` (line 578)
+### `TestJSONExtraction` (line 592)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -134,27 +134,27 @@
 | `test_fenced_with_lang_variant` | `def test_fenced_with_lang_variant(self)` |  |
 | `test_non_json_returns_none` | `def test_non_json_returns_none(self)` |  |
 
-### `TestFalsePositiveTriage` (line 598)
+### `TestFalsePositiveTriage` (line 612)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_verdicts_become_hypotheses` | `async def test_verdicts_become_hypotheses(self, ai, monkeypatch)` |  |
 | `test_disabled_returns_empty` | `async def test_disabled_returns_empty(self, monkeypatch)` |  |
 
-### `TestReconAnalysis` (line 629)
+### `TestReconAnalysis` (line 643)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_recon_statements` | `async def test_recon_statements(self, ai, monkeypatch)` |  |
 
-### `TestEnsembleTriage` (line 648)
+### `TestEnsembleTriage` (line 662)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_no_keys_returns_empty` | `async def test_no_keys_returns_empty(self, monkeypatch)` |  |
 | `test_aggregates_providers` | `async def test_aggregates_providers(self, monkeypatch)` |  |
 
-### `TestDeterministicDedup` (line 681)
+### `TestDeterministicDedup` (line 695)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -163,7 +163,7 @@
 | `test_normalize_asset` | `def test_normalize_asset(self, ai)` |  |
 | `test_finding_label_falls_back_to_type_and_url` | `def test_finding_label_falls_back_to_type_and_url(self)` |  |
 
-### `_FlakyClient` (line 721)
+### `_FlakyClient` (line 735)
 
 Async client that raises HTTP 429 for the first N POST attempts.
 
@@ -171,14 +171,14 @@ Async client that raises HTTP 429 for the first N POST attempts.
 |---|---|---|
 | `post` | `def post(self, url, headers=None, params=None, json=None, timeout=None)` |  |
 
-### `TestRateLimitHandling` (line 750)
+### `TestRateLimitHandling` (line 764)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_429_is_retried_then_succeeds` | `async def test_429_is_retried_then_succeeds(self, monkeypatch)` |  |
 | `test_persistent_429_opens_provider_cooldown` | `async def test_persistent_429_opens_provider_cooldown(self, monkeypatch)` |  |
 
-### `TestValidateFindings` (line 784)
+### `TestValidateFindings` (line 798)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -187,14 +187,14 @@ Async client that raises HTTP 429 for the first N POST attempts.
 | `test_unavailable_llm_does_not_raise` | `async def test_unavailable_llm_does_not_raise(self, ai, monkeypatch)` |  |
 | `test_disabled_engine_returns_none` | `async def test_disabled_engine_returns_none(self, monkeypatch)` |  |
 
-### `TestDedupAggregation` (line 853)
+### `TestDedupAggregation` (line 867)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `test_duplicates_collapse_to_one_statement` | `async def test_duplicates_collapse_to_one_statement(self, ai)` |  |
 | `test_no_duplicates_yields_no_dedup_statement` | `async def test_no_duplicates_yields_no_dedup_statement(self, ai)` |  |
 
-### `TestConnectivityFastPath` (line 893)
+### `TestConnectivityFastPath` (line 907)
 
 A dead local network (DNS) must warn once and skip, never scroll.
 
@@ -210,6 +210,6 @@ A dead local network (DNS) must warn once and skip, never scroll.
 
 | Function | Signature | Summary |
 |---|---|---|
-| `ai` | `def ai()` |  |
+| `ai` | `def ai(monkeypatch)` | Offline AI engine: deterministic methods run, LLM calls never leave. |
 | `sample_findings` | `def sample_findings()` |  |
 | `clean_rate_limit_state` | `def clean_rate_limit_state()` | Module-level rate-limit state must not leak between tests. |

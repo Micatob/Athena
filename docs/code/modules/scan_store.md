@@ -9,11 +9,11 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/scan_store.py` |
-| Lines | 346 (299 non-blank) |
-| SHA-256 | `afb3a39b449948d4582be1d848fa2e2a7c34477df9c2f4321033d3bb6ca7ea92` |
+| Lines | 416 (359 non-blank) |
+| SHA-256 | `a99bf0db12f049513e7d6f256d2e72de32621617b960f577361ef2f2af5f38cc` |
 | Classes | 1 |
 | Module functions | 3 |
-| Public methods | 10 |
+| Public methods | 12 |
 
 ## Athena-internal imports
 
@@ -21,7 +21,7 @@
 
 ## Classes
 
-### `ScanStore` (line 87)
+### `ScanStore` (line 94)
 
 Thread-safe SQLite history + queue.  Open-per-instance, WAL mode.
 
@@ -37,6 +37,8 @@ Thread-safe SQLite history + queue.  Open-per-instance, WAL mode.
 | `set_job_status` | `def set_job_status(self, job_id: str, status: str, error: str='') -> None` |  |
 | `get_job` | `def get_job(self, job_id: str) -> Optional[Dict[str, Any]]` |  |
 | `reset_stale_running` | `def reset_stale_running(self) -> int` | Requeue jobs stuck RUNNING (server died mid-scan). |
+| `record_progress` | `def record_progress(self, job_id: str, payload: Dict[str, Any]) -> int` | Append one progress record for ``job_id``; returns its seq (0 = fail). |
+| `progress_for` | `def progress_for(self, job_id: str, limit: int=200) -> List[Dict[str, Any]]` | Progress history for one job, oldest first. Never raises. |
 
 ## Module functions
 

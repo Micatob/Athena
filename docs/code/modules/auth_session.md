@@ -9,15 +9,19 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/auth_session.py` |
-| Lines | 334 (268 non-blank) |
-| SHA-256 | `388acc6e1f3156cfd15ded8a74c583a3e9c585fefedff319beee395a6b604db5` |
+| Lines | 569 (462 non-blank) |
+| SHA-256 | `231d5520a55f8f270569f3e06917488d5b43af1120e338834209d4cdaf74bb63` |
 | Classes | 1 |
-| Module functions | 4 |
+| Module functions | 7 |
 | Public methods | 2 |
+
+## Athena-internal imports
+
+- `modules.auth_flow`
 
 ## Classes
 
-### `AuthContext` (line 46)
+### `AuthContext` (line 63)
 
 Proven login session shared across pipeline stages.
 
@@ -31,6 +35,9 @@ Proven login session shared across pipeline stages.
 | Function | Signature | Summary |
 |---|---|---|
 | `pick_login_fields` | `def pick_login_fields(html: str) -> Optional[Dict[str, str]]` | Find the login form's field names: ``{'user': ..., 'pass': ...}``. |
+| `pick_otp_field` | `def pick_otp_field(html: str) -> Optional[Dict[str, str]]` | Find a one-time-code challenge form on a post-login page. |
+| `generate_totp` | `def generate_totp(secret: str, timestamp: Optional[float]=None, digits: int=6, period: int=30) -> str` | Return an RFC 6238 TOTP code, or ``''`` on an invalid secret. |
 | `looks_logged_in` | `def looks_logged_in(html: str, extra_markers=()) -> bool` | True when the page shows a logged-in state (no password field). |
-| `login_with_credentials` | `async def login_with_credentials(login_url: str, username: str, password: str, verify_markers=(), verify_url: str='', fetch: FetchPage=None, post: PostForm=None) -> AuthContext` | Perform ONE login and return the session context. Never raises. |
+| `login_with_credentials` | `async def login_with_credentials(login_url: str, username: str, password: str, verify_markers=(), verify_url: str='', fetch: FetchPage=None, post: PostForm=None, totp_secret: str='') -> AuthContext` | Perform ONE login (plus at most one TOTP step) and never raise. |
+| `authenticate` | `async def authenticate(settings: Dict[str, str], verify_url: str='', fetch: FetchPage=None, post: PostForm=None) -> AuthContext` | Authenticate using either a browser flow or the HTTP login form. |
 | `resolve_auth_args` | `def resolve_auth_args(args: Any) -> Dict[str, str]` | Read auth settings from CLI args with ``ATHENA_AUTH_*`` fallback. |

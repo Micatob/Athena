@@ -9,8 +9,8 @@
 | Stat | Value |
 |---|---|
 | Source | `modules/findings.py` |
-| Lines | 783 (643 non-blank) |
-| SHA-256 | `a31214128996d2e9beb3ea4b9a46b0a4dd2b46cc7ec169cb5bff0360ece91447` |
+| Lines | 842 (689 non-blank) |
+| SHA-256 | `3a4dbf218360024714c72d6a34b054aeac2e43faa2a31be93fd54f7f3f059588` |
 | Classes | 10 |
 | Module functions | 3 |
 | Public methods | 28 |
@@ -58,7 +58,7 @@ Stores structured evidence and raw artifacts on disk.
 | `artifact_bytes` | `def artifact_bytes(self, evidence: Evidence) -> Optional[bytes]` | Read the artifact, decrypting when it was stored encrypted. |
 | `verify` | `def verify(self, evidence: Evidence) -> bool` | Re-hash the artifact and compare with the recorded SHA-256. |
 
-### `Finding` (line 387)
+### `Finding` (line 446)
 
 Structured security finding with a full lifecycle.
 
@@ -71,7 +71,7 @@ Structured security finding with a full lifecycle.
 | `to_dict` | `def to_dict(self) -> Dict[str, Any]` |  |
 | `from_dict` | `def from_dict(cls, data: Dict[str, Any]) -> 'Finding'` |  |
 
-### `FindingRegistry` (line 536)
+### `FindingRegistry` (line 595)
 
 In-memory + JSONL finding store with deduplication.
 
@@ -84,7 +84,7 @@ In-memory + JSONL finding store with deduplication.
 | `transition` | `def transition(self, finding_id: str, new_state: str, reason: str='', actor: str='') -> bool` |  |
 | `attach_evidence` | `def attach_evidence(self, finding_id: str, evidence: Evidence) -> bool` |  |
 
-### `SecretRedactor` (line 669)
+### `SecretRedactor` (line 728)
 
 Redacts secret-like values and reports what was found (metadata).
 
@@ -94,7 +94,7 @@ Redacts secret-like values and reports what was found (metadata).
 | `redact` | `def redact(cls, text: str) -> str` | Return ``text`` with secret-bearing substrings replaced by tags. |
 | `redact_dict` | `def redact_dict(cls, data: Any, depth: int=4) -> Any` | Redact scalar leaves of nested dicts/lists; keys never removed. |
 
-### `CredentialMeta` (line 726)
+### `CredentialMeta` (line 785)
 
 Metadata about a discovered credential — never the value itself.
 

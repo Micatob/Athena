@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS job_progress (
+    job_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (job_id, seq)
+);
 """
 
 
@@ -296,6 +303,69 @@ class ScanStore:
                 return int(cur.rowcount or 0)
         except sqlite3.Error:
             return 0
+
+    # -- durable job progress (Sprint 10) --------------------------------
+
+    #: Per-job history cap; the oldest records are dropped beyond this.
+    MAX_PROGRESS_PER_JOB = 500
+
+    def record_progress(self, job_id: str, payload: Dict[str, Any]) -> int:
+        """Append one progress record for ``job_id``; returns its seq (0 = fail).
+
+        Sequence numbers are allocated **per job id**, so concurrent jobs can
+        never overwrite each other's history, and each job's history is capped
+        at ``MAX_PROGRESS_PER_JOB``.  The payload is stored as given - callers
+        must sanitize it first (athena's ``update_agent_progress`` whitelist).
+        Never raises.
+        """
+        if not job_id or not isinstance(payload, dict):
+            return 0
+        now = _utcnow()
+        try:
+            with self._lock:
+                row = self._db.execute(
+                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM job_progress"
+                    " WHERE job_id = ?", (str(job_id),)).fetchone()
+                seq = int(row[0] if row else 1)
+                self._db.execute(
+                    "INSERT INTO job_progress (job_id, seq, payload_json,"
+                    " created_at) VALUES (?, ?, ?, ?)",
+                    (str(job_id), seq, json.dumps(payload, default=str), now))
+                self._db.execute(
+                    "DELETE FROM job_progress WHERE job_id = ? AND seq < ?",
+                    (str(job_id), seq - self.MAX_PROGRESS_PER_JOB + 1))
+                self._db.commit()
+                return seq
+        except sqlite3.Error as exc:
+            logger.debug("record_progress failed: %s", exc)
+            return 0
+
+    def progress_for(self, job_id: str, limit: int = 200
+                     ) -> List[Dict[str, Any]]:
+        """Progress history for one job, oldest first.  Never raises."""
+        if not job_id:
+            return []
+        rows: List[Any] = []
+        try:
+            with self._lock:
+                rows = self._db.execute(
+                    "SELECT seq, payload_json, created_at FROM job_progress"
+                    " WHERE job_id = ? ORDER BY seq DESC LIMIT ?",
+                    (str(job_id), max(1, int(limit)))).fetchall()
+        except sqlite3.Error as exc:
+            logger.debug("progress_for failed: %s", exc)
+            return []
+        out: List[Dict[str, Any]] = []
+        for seq, payload_json, created_at in reversed(rows):
+            try:
+                payload = json.loads(payload_json)
+            except ValueError:
+                continue
+            if isinstance(payload, dict):
+                payload["seq"] = int(seq)
+                payload["recorded_at"] = created_at
+                out.append(payload)
+        return out
 
 
 def export_scan(store: ScanStore, scan_id: int,

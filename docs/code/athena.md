@@ -9,15 +9,16 @@
 | Stat | Value |
 |---|---|
 | Source | `athena.py` |
-| Lines | 5004 (4328 non-blank) |
-| SHA-256 | `51efa638ddfd9e05b8549cf03a5b0bc2736f76737ef48cb43d324bd047553aa2` |
-| Classes | 3 |
-| Module functions | 29 |
+| Lines | 5821 (4973 non-blank) |
+| SHA-256 | `ea4d215e29250058dbd9aaa4ce664c72be4d45793d8398b345c26687289c76f0` |
+| Classes | 4 |
+| Module functions | 35 |
 | Public methods | 7 |
 
 ## Athena-internal imports
 
 - `modules`
+- `modules.agent_assessment`
 - `modules.ai_integration`
 - `modules.athena_agent_integration`
 - `modules.attack_path`
@@ -57,7 +58,7 @@
 
 ## Classes
 
-### `ScanState` (line 62)
+### `ScanState` (line 63)
 
 | Method | Signature | Summary |
 |---|---|---|
@@ -65,14 +66,20 @@
 | `load` | `def load(cls) -> Optional['ScanState']` |  |
 | `clear` | `def clear(self)` |  |
 
-### `ProgressBar` (line 473)
+### `ProgressBar` (line 485)
 
 | Method | Signature | Summary |
 |---|---|---|
 | `update` | `def update(self, n: int=1)` |  |
 | `close` | `def close(self)` |  |
 
-### `_TokenBucketLimiter` (line 4092)
+### `ScanCancelled` (line 4183)
+
+**Bases:** `Exception`
+
+Raised cooperatively when a running scan job is cancelled.
+
+### `_TokenBucketLimiter` (line 4284)
 
 Small dependency-free sliding-window rate limiter keyed per client.
 
@@ -99,7 +106,7 @@ Small dependency-free sliding-window rate limiter keyed per client.
 | `run_bruteforce` | `async def run_bruteforce(target: str, discovery_results: Dict[str, Any]=None) -> Dict[str, Any]` |  |
 | `run_enumeration` | `async def run_enumeration(target: str, ports: List[int]=None) -> Dict[str, Any]` |  |
 | `run_cve_mapping` | `async def run_cve_mapping(technologies: List[Dict[str, Any]]) -> List[VersionCVEResult]` |  |
-| `generate_report` | `def generate_report(target: str, discovery: Dict[str, Any], vulnerabilities: List[Dict[str, Any]], bruteforce: Dict[str, Any]=None, enumeration: Dict[str, Any]=None, cve_results: List[VersionCVEResult]=None, output_format: str='html', output_path: str=None, ai_analysis: Dict[str, Any]=None, exploitation: Dict[str, Any]=None, external_tools: List[Dict[str, Any]]=None, correlation: Dict[str, Any]=None, athena_agent_results: Dict[str, Any]=None) -> str` |  |
+| `generate_report` | `def generate_report(target: str, discovery: Dict[str, Any], vulnerabilities: List[Dict[str, Any]], bruteforce: Dict[str, Any]=None, enumeration: Dict[str, Any]=None, cve_results: List[VersionCVEResult]=None, output_format: str='html', output_path: str=None, ai_analysis: Dict[str, Any]=None, exploitation: Dict[str, Any]=None, external_tools: List[Dict[str, Any]]=None, correlation: Dict[str, Any]=None, athena_agent_results: Dict[str, Any]=None, engagement_id: str=None) -> str` |  |
 | `split_fix_steps` | `def split_fix_steps(steps: Any) -> tuple` | Split fix steps into ``(ordered steps, verification step)``. |
 | `format_compliance_html` | `def format_compliance_html(compliance: Any) -> str` | Readable compliance block for the HTML report. |
 | `ai_filter_notice` | `def ai_filter_notice(original: int, kept: int, filtered: int) -> str` | Console line saying exactly what AI triage did to the finding set. |
@@ -108,8 +115,14 @@ Small dependency-free sliding-window rate limiter keyed per client.
 | `run_ai_analysis` | `async def run_ai_analysis(target: str, discovery: Dict[str, Any], vulnerabilities: List[Dict[str, Any]], context: Optional[Dict[str, Any]]=None) -> Dict[str, Any]` | Optional AI-assisted analysis of scan results (Gemini / Groq / OpenRouter / DeepSeek). |
 | `run_auto_exploitation` | `async def run_auto_exploitation(target: str, vulnerabilities: List[Dict[str, Any]], args: argparse.Namespace, waf_info: Dict[str, Any]=None, auth: AuthContext=None, known_reachable: bool=False) -> Dict[str, Any]` | Verify detected vulnerabilities automatically, inside engagement scope. |
 | `run_coverage_stage` | `async def run_coverage_stage(target: str, args: argparse.Namespace, discovery_results: Dict[str, Any], ckpt=None, _pre_auth: AuthContext=None)` | Authenticated login + headless-browser crawl (Prompt B - Coverage). |
+| `validate_auth_only` | `async def validate_auth_only(target: str, args: argparse.Namespace) -> int` | Run the configured login once, print the proof verdict, and exit. |
 | `run_scan_session` | `async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None` |  |
 | `run_post_exploitation` | `async def run_post_exploitation(targets: List[str], args: argparse.Namespace) -> None` |  |
+| `is_cancelled` | `def is_cancelled(job_id: str) -> bool` |  |
+| `check_cancelled` | `def check_cancelled() -> None` | Raise ScanCancelled if *this thread's* job was cancelled. |
+| `cancel_job` | `def cancel_job(job_id: str) -> bool` | Mark a queued/running job for cooperative cancellation. Never raises. |
+| `clear_cancelled` | `def clear_cancelled(job_id: str) -> None` |  |
+| `update_agent_progress` | `def update_agent_progress(job_id: str, payload: Any) -> None` | Publish one sanitized agent progress snapshot to a job (Sprint 08). |
 | `create_app` | `def create_app(safe_mode: bool=True) -> Flask` | Build the Athena Flask application (no server started). |
 | `run_web_server` | `def run_web_server(safe_mode: bool=True, host: str=None, port: int=None, debug: bool=False) -> Flask` | Create and run the Athena REST API server. Returns the Flask app. |
 | `run_pipeline_stages` | `async def run_pipeline_stages(targets: List[str], args: argparse.Namespace) -> None` | Execute selected pipeline stages under the orchestrator. |

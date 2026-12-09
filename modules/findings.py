@@ -204,7 +204,8 @@ class EvidenceStore:
     """
 
     def __init__(self, base_dir: Optional[str] = None,
-                 encryption_key: Optional[str] = None):
+                 encryption_key: Optional[str] = None,
+                 engagement_id: str = ""):
         root = base_dir or os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "evidence",
@@ -213,6 +214,10 @@ class EvidenceStore:
         self._index = os.path.join(root, "index.jsonl")
         self._records: Dict[str, Evidence] = {}
         self._fernet = None
+        #: Sprint 16: insertion-time ownership binding. When set, ``add()``
+        #: refuses evidence recorded under any other engagement (or none).
+        #: Empty string = unbound store (legacy consumers unchanged).
+        self._engagement_id = str(engagement_id or "")
         self._configure_encryption(encryption_key)
         self._load_index()
 
@@ -270,10 +275,56 @@ class EvidenceStore:
         except OSError:
             pass
 
+    @staticmethod
+    def _safe_component(value: str, allow_empty: bool = True) -> bool:
+        """True when a storage path component cannot escape the store."""
+        if not isinstance(value, str):
+            return False
+        if not value:
+            return allow_empty
+        if value in (".", "..") or value != value.strip():
+            return False
+        if any(ch in value for ch in ("/", "\\", "\x00")):
+            return False
+        return True
+
+    def _validate_insert(self, evidence: Evidence,
+                         artifact_name: str) -> None:
+        """Sprint 16: fail-closed insertion-time validation.
+
+        Rejects unsafe path components (traversal/absolute/separator) and,
+        for an engagement-bound store, evidence that belongs to a different
+        engagement.  Raises ``ValueError``; legitimate consumers pass
+        uuid-style ids and are unaffected.
+        """
+        if not self._safe_component(evidence.engagement_id,
+                                    allow_empty=True):
+            raise ValueError(
+                "EvidenceStore: unsafe engagement_id in evidence record")
+        if not self._safe_component(evidence.finding_id or "_",
+                                    allow_empty=False):
+            raise ValueError(
+                "EvidenceStore: unsafe finding_id in evidence record")
+        if artifact_name and not self._safe_component(artifact_name,
+                                                      allow_empty=False):
+            raise ValueError(
+                "EvidenceStore: unsafe artifact name rejected")
+        if self._engagement_id and str(
+                evidence.engagement_id or "") != self._engagement_id:
+            raise ValueError(
+                "EvidenceStore: evidence engagement does not match this "
+                "store's engagement (foreign engagement rejected)")
+
     def add(self, evidence: Evidence,
             artifact: Optional[bytes] = None,
             artifact_name: str = "") -> Evidence:
-        """Register evidence; persist artifact bytes when provided."""
+        """Register evidence; persist artifact bytes when provided.
+
+        Validates insertion (engagement ownership + path safety) before
+        anything touches disk; the artifact path is additionally verified
+        to resolve inside the store root.
+        """
+        self._validate_insert(evidence, artifact_name)
         evidence.finalize(artifact)
         if artifact is not None:
             if not artifact_name:
@@ -291,6 +342,14 @@ class EvidenceStore:
                 evidence.engagement_id, evidence.finding_id or "_", artifact_name
             )
             abs_path = os.path.join(self._root, rel)
+            # Belt and braces: even with validated components, the resolved
+            # path must stay inside the store root (Sprint 16).
+            real_root = os.path.realpath(self._root)
+            real_abs = os.path.realpath(abs_path)
+            if real_abs != real_root and not real_abs.startswith(
+                    real_root + os.sep):
+                raise ValueError(
+                    "EvidenceStore: artifact path escapes store root")
             os.makedirs(os.path.dirname(abs_path), exist_ok=True)
             payload = artifact
             if self._fernet is not None:

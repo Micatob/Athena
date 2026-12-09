@@ -65,6 +65,18 @@ coverage/
 coverage.xml
 htmlcov/
 
+# Test tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor extension build output
+vscode/node_modules/
+vscode/out/
+
+# Vendored donor repo (not part of Athena source)
+pentagi-main/
+
 # OS
 .DS_Store
 Thumbs.db

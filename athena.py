@@ -7,6 +7,7 @@ import argparse
 import html
 import threading
 import time
+import queue
 from contextlib import contextmanager
 import urllib.parse
 from collections import defaultdict, deque
@@ -23,7 +24,7 @@ from modules.protocol_scanner import SMBEnumerator, SNMPEnumerator, SMTPEnumerat
 from modules.cve_mapper import CVEMapper, VersionCVEResult
 from modules.checkpoint import CheckpointManager
 from modules.correlation import correlate_tool_findings, is_tool_finding
-from modules.auth_session import AuthContext, login_with_credentials, resolve_auth_args
+from modules.auth_session import AuthContext, authenticate, resolve_auth_args
 from modules.headless_crawl import HeadlessConfig, HeadlessResult, headless_crawl
 from modules.plugin_system import PluginLoader
 from modules.operations_guide import show_guide, generate_guide_json
@@ -243,6 +244,17 @@ Examples:
                                 help='Extra comma-separated markers proving login '
                                      '(default: logout/dashboard detection). '
                                      'Env: ATHENA_AUTH_VERIFY')
+    coverage_group.add_argument('--auth-totp',
+                                help='Base32 TOTP secret for one-time-code / MFA '
+                                     'login (submitted once, never stored or '
+                                     'logged). Env: ATHENA_AUTH_TOTP')
+    coverage_group.add_argument('--auth-flow',
+                                help='JSON file with declarative browser login '
+                                     'steps (fill/click/press/wait) for SPAs and '
+                                     'multi-step sign-in. Env: ATHENA_AUTH_FLOW')
+    coverage_group.add_argument('--validate-auth', action='store_true',
+                                help='Perform the configured login, print the '
+                                     'verdict and exit without scanning')
 
     history_group = parser.add_argument_group('History (Prompt C)')
     history_group.add_argument('--history', action='store_true',
@@ -284,7 +296,7 @@ Examples:
 
     api_group = parser.add_argument_group('REST API Server')
     api_group.add_argument('--api', action='store_true', help='Start the REST API server')
-    api_group.add_argument('--api-host', help='Bind host for API server (default: SERVER_HOST or 0.0.0.0)')
+    api_group.add_argument('--api-host', help='Bind host for API server (default: SERVER_HOST or 127.0.0.1 loopback)')
     api_group.add_argument('--api-port', type=int, help='Bind port for API server (default: SERVER_PORT or 5000)')
 
     post_group = parser.add_argument_group('Post-Exploitation')
@@ -1599,7 +1611,8 @@ def generate_report(target: str, discovery: Dict[str, Any], vulnerabilities: Lis
                     exploitation: Dict[str, Any] = None,
                     external_tools: List[Dict[str, Any]] = None,
                     correlation: Dict[str, Any] = None,
-                    athena_agent_results: Dict[str, Any] = None) -> str:
+                    athena_agent_results: Dict[str, Any] = None,
+                    engagement_id: str = None) -> str:
     report_gen = ReportGenerator()
     # Defensive defaults: any phase may hand back None (timeout, WAF block,
     # AI rate-limit). Report generation must never crash on that.
@@ -1612,6 +1625,23 @@ def generate_report(target: str, discovery: Dict[str, Any], vulnerabilities: Lis
                          if isinstance(exploitation, dict)
                          else [a for a in (exploitation or []) if isinstance(a, dict)]),
     }
+    # Sprint 12: autonomous agent findings join the report only when they
+    # can be scoped to this run's engagement (or, absent one, to exactly
+    # this target).  Anything that does not match contributes nothing -
+    # never a fabricated or cross-engagement finding.
+    try:
+        from modules.findings import FindingRegistry
+        _agent_findings = [
+            f.to_dict() for f in FindingRegistry().list()
+            if f.detection_module == 'agent_assessment'
+            and ((engagement_id and f.engagement_id == engagement_id)
+                 or (not engagement_id
+                     and str(f.affected_asset or '') == str(target or '')))
+        ]
+        if _agent_findings:
+            report_data['agent_findings'] = _agent_findings
+    except Exception:
+        pass
     if correlation and isinstance(correlation, dict):
         report_data['correlation'] = correlation
     if athena_agent_results and isinstance(athena_agent_results, dict):
@@ -2809,10 +2839,15 @@ async def run_auto_exploitation(target: str, vulnerabilities: List[Dict[str, Any
 
     ai_engine = None
     try:
-        from modules.ai_integration import AIIntegration
+        from modules.ai_integration import (
+            AIIntegration, AIProviderConfigError)
         candidate = AIIntegration()
         if candidate.enabled:
             ai_engine = candidate
+    except AIProviderConfigError:
+        # Sprint 15: an invalid explicit provider is a configuration error,
+        # not a reason to silently run without AI.
+        raise
     except Exception:
         ai_engine = None
 
@@ -2919,12 +2954,11 @@ async def run_coverage_stage(target: str, args: argparse.Namespace,
             cprint("  [*] Auth skipped: credentials given but no login URL "
                    "found (pass --auth-login-url or wait for form discovery)")
         else:
-            markers = [m.strip() for m in
-                       str(settings.get("verify") or "").split(",") if m.strip()]
+            _auth_settings = dict(settings)
+            _auth_settings["login_url"] = login_url
             with _phase('authenticated login'):
-                auth_ctx = await login_with_credentials(
-                    login_url, settings["username"], settings["password"],
-                    verify_markers=markers,
+                auth_ctx = await authenticate(
+                    _auth_settings,
                     verify_url=(target if str(target).startswith(
                         ("http://", "https://")) else ""))
             if auth_ctx is not None and auth_ctx.authenticated:
@@ -2998,6 +3032,44 @@ async def run_coverage_stage(target: str, args: argparse.Namespace,
     return auth_ctx, headless_summary
 
 
+async def validate_auth_only(target: str, args: argparse.Namespace) -> int:
+    """Run the configured login once, print the proof verdict, and exit.
+
+    Returns a process exit code: 0 authenticated, 1 failed, 2 misconfigured.
+    Never scans and never raises.
+    """
+    try:
+        settings = resolve_auth_args(args)
+    except Exception as exc:
+        cprint(f"  [-] Auth validation misconfigured: {exc}")
+        return 2
+    if not settings.get("login_url"):
+        cprint("  [-] Auth validation needs --auth-login-url "
+               "(or ATHENA_AUTH_LOGIN_URL)")
+        return 2
+    if not settings.get("username") or not settings.get("password"):
+        cprint("  [-] Auth validation needs --auth-user and --auth-pass "
+               "(or ATHENA_AUTH_USER / ATHENA_AUTH_PASS)")
+        return 2
+    verify_url = ""
+    if str(target or "").startswith(("http://", "https://")):
+        verify_url = str(target)
+    elif target:
+        verify_url = f"https://{target}"
+    else:
+        verify_url = str(settings.get("login_url") or "")
+    cprint(f"  [*] Validating authentication at {settings['login_url']} ...")
+    ctx = await authenticate(settings, verify_url=verify_url)
+    if ctx is not None and ctx.authenticated:
+        cprint(f"  [+] Authentication valid: {ctx.username} "
+               f"({ctx.verified_by})")
+        cprint(f"      {ctx.detail}")
+        return 0
+    detail = ctx.detail if ctx is not None else "login failed"
+    cprint(f"  [-] Authentication invalid: {detail}")
+    return 1
+
+
 async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None:
     scan_types_map = {
         'tcp_connect': 'tcp_connect', 'syn': 'syn_stealth', 'syn_stealth': 'syn_stealth',
@@ -3036,12 +3108,8 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
             if (_pre_settings.get("login_url") and _pre_settings.get("username")
                     and _pre_settings.get("password")):
                 with _phase('authenticated login'):
-                    _pre_auth = await login_with_credentials(
-                        _pre_settings["login_url"], _pre_settings["username"],
-                        _pre_settings["password"],
-                        verify_markers=[m.strip() for m in
-                                        str(_pre_settings.get("verify") or "")
-                                        .split(",") if m.strip()],
+                    _pre_auth = await authenticate(
+                        _pre_settings,
                         verify_url=(target if str(target).startswith(
                             ("http://", "https://")) else ""))
                 if _pre_auth is not None and _pre_auth.authenticated:
@@ -3095,6 +3163,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
         _recon_saved = bool(_resuming and ckpt is not None
                             and ckpt.has('discovery'))
         if not _recon_saved and args.mode in ('full', 'all', 'discovery', 'recon', 'vuln'):
+            check_cancelled()
             with _phase('waf gate'):
                 waf_info = await run_waf_gate(target, args)
             discovery_results['waf'] = waf_info
@@ -3153,6 +3222,8 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                        "unreachable, or request filtering.")
                 cprint("  [!] Later phases fall back to the target URL only. "
                        "This run will be marked PARTIAL.\n")
+
+        check_cancelled()
 
         # ATHENA RECON PACK - Athena fan-out recon (TLS/GraphQL/takeover/vhost/origin/JS).
         # Additive: never replaces discovery, only appends evidence-backed findings.
@@ -3259,6 +3330,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                         pass
 
                 with _phase('vulnerability scan'):
+                    check_cancelled()
                     vulnerabilities = await run_vuln_scan(
                         target, scan_urls, stealth, waf_info=waf_info,
                         resume_completed=set(_completed),
@@ -3492,6 +3564,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
         if args.mode in ('full', 'all', 'bruteforce', 'recon'):
             async def _run_bruteforce_stage():
                 with _phase('bruteforce'):
+                    check_cancelled()
                     return await run_bruteforce(target, discovery_results)
             bruteforce_results, _ = await _resumable_stage(
                 ckpt, 'bruteforce', _run_bruteforce_stage, resume=_resuming)
@@ -3503,6 +3576,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
 
             async def _run_enumeration_stage():
                 with _phase('service enumeration'):
+                    check_cancelled()
                     return await run_enumeration(target, ports)
             enumeration_results, _ = await _resumable_stage(
                 ckpt, 'enumeration', _run_enumeration_stage, resume=_resuming)
@@ -3512,6 +3586,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
         cve_results = []
         kev_summary: Dict[str, Any] = {}
         if args.mode in ('full', 'all', 'recon'):
+            check_cancelled()
             async def _run_cve_stage():
                 from modules.cve_mapper import cve_results_to_json
                 _cve: List[Any] = []
@@ -3583,6 +3658,7 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                    f"into the finding set for triage and validation")
         if vulnerabilities or discovery_results:
             async def _run_ai_stage():
+                check_cancelled()
                 try:
                     _ai = await run_ai_analysis(
                         target, discovery_results, vulnerabilities,
@@ -3711,6 +3787,9 @@ async def run_scan_session(targets: List[str], args: argparse.Namespace) -> None
                     'assessments': agent_assessments,
                     'total_turns': getattr(adapter, '_turn_count', 0) if 'adapter' in dir() else 0,
                 } if getattr(args, 'agents', False) else None,
+                engagement_id=str(getattr(args, 'engagement_id', None)
+                                  or os.getenv('ATHENA_ENGAGEMENT_ID', '')
+                                  or '') or None,
             )
             _record_scan_history(target, args, vulnerabilities,
                                  output_path, status="complete")
@@ -4087,6 +4166,119 @@ API_VALID_MODES = {'1', '2', '3', 'full', 'discovery', 'vuln'}
 # In-process job registry (cleared on server restart)
 JOBS: Dict[str, Dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
+# Job IDs the operator asked to cancel (fail-checked cooperatively by stages).
+_CANCELLED: Set[str] = set()
+# Per-thread job registration (Sprint 10): the thread running a background
+# job binds its own job id here instead of sharing one global slot.  With a
+# single global slot, two concurrent jobs overwrote each other's registration
+# (a finishing job cleared the slot to None), so another job's cancellation
+# could silently stop being observed.  Thread-local state keeps each job's
+# cancellation isolated: cancelling A can neither cancel nor un-cancel B.
+_JOB_TLS = threading.local()
+# Per-job SSE progress subscribers: job_id -> list of queue.Queue[str].
+_PROGRESS_SUBSCRIBERS: Dict[str, List[queue.Queue[str]]] = {}
+_PROGRESS_LOCK = threading.Lock()
+
+
+class ScanCancelled(Exception):
+    """Raised cooperatively when a running scan job is cancelled."""
+
+
+def is_cancelled(job_id: str) -> bool:
+    with _JOBS_LOCK:
+        return job_id in _CANCELLED
+
+
+def _register_current_job(job_id: Optional[str]) -> None:
+    """Bind ``job_id`` to the calling thread (None unbinds).
+
+    Replaces the former global ``_CURRENT_JOB_ID`` slot.  Each background
+    runner registers/unregisters in its own thread, so registrations from
+    concurrent jobs can never clobber one another.
+    """
+    if job_id is None:
+        try:
+            del _JOB_TLS.job_id
+        except AttributeError:
+            pass
+    else:
+        _JOB_TLS.job_id = str(job_id)
+
+
+def _current_job_id() -> Optional[str]:
+    """The job id this thread is executing (None outside a job)."""
+    return getattr(_JOB_TLS, "job_id", None)
+
+
+def check_cancelled() -> None:
+    """Raise ScanCancelled if *this thread's* job was cancelled.
+
+    Reads the thread-local registration, so a concurrent job finishing (or
+    being cancelled) never affects this job's observation of its own flag.
+    """
+    jid = _current_job_id()
+    if jid is not None and is_cancelled(jid):
+        raise ScanCancelled()
+
+
+def cancel_job(job_id: str) -> bool:
+    """Mark a queued/running job for cooperative cancellation. Never raises.
+
+    Unknown job ids and jobs that already finished (COMPLETE/FAILED) are
+    refused: a cancel request can only ever affect a live job - it cannot
+    touch an unrelated or historical one.  Cancelling an already-cancelled
+    job is idempotent (returns True).
+    """
+    with _JOBS_LOCK:
+        if job_id not in JOBS:
+            return False
+        job = JOBS[job_id]
+        status = job.get('status')
+        if status not in ('QUEUED', 'RUNNING', 'CANCELLED'):
+            return False
+        _CANCELLED.add(job_id)
+        if status in ('QUEUED', 'RUNNING'):
+            job['status'] = 'CANCELLED'
+            job['finished_at'] = datetime.now(timezone.utc).isoformat()
+            _persist_job(job_id, 'CANCELLED')
+    _notify_progress(job_id, 'CANCELLED', 'cancelled by operator')
+    return True
+
+
+def clear_cancelled(job_id: str) -> None:
+    with _JOBS_LOCK:
+        _CANCELLED.discard(job_id)
+
+
+def _notify_progress(job_id: str, status: str, detail: str = '') -> None:
+    """Fan-out a status change to all SSE subscribers of a job. Never raises."""
+    with _PROGRESS_LOCK:
+        subs = list(_PROGRESS_SUBSCRIBERS.get(job_id, []))
+    payload = json.dumps({'job_id': job_id, 'status': status, 'detail': detail})
+    for q in subs:
+        try:
+            q.put_nowait(payload)
+        except queue.Full:
+            pass
+
+
+def _subscribe_progress(job_id: str) -> queue.Queue[str]:
+    q: queue.Queue[str] = queue.Queue(maxsize=64)
+    with _PROGRESS_LOCK:
+        _PROGRESS_SUBSCRIBERS.setdefault(job_id, []).append(q)
+    return q
+
+
+def _unsubscribe_progress(job_id: str, q: queue.Queue[str]) -> None:
+    with _PROGRESS_LOCK:
+        subs = _PROGRESS_SUBSCRIBERS.get(job_id)
+        if subs:
+            try:
+                subs.remove(q)
+            except ValueError:
+                pass
+            if not subs:
+                _PROGRESS_SUBSCRIBERS.pop(job_id, None)
 
 
 class _TokenBucketLimiter:
@@ -4186,6 +4378,330 @@ def _safe_report_name(target: str) -> str:
     return target.replace('https://', '').replace('http://', '').replace('/', '_').replace(':', '_')
 
 
+def _authorize_scan_targets(
+    targets: List[str],
+    operator: str = "api",
+    engagement_id: Optional[str] = None,
+    technique: Optional[str] = None,
+    confirmation: bool = False,
+) -> Dict[str, Dict[str, Any]]:
+    """Authorize API-initiated scan targets through the existing OperationGate.
+
+    Sprint 01: close the REST API background-scan authorization gap.  The
+    check reuses ``modules.engagement`` + ``modules.operation_control``
+    (OperationGate / OperationPlan / Engagement) and introduces no parallel
+    authorization system.
+
+    Resolution order per target:
+      1. explicit ``engagement_id`` (stored engagement or scope file) -> looked
+         up in the EngagementStore; unknown id denies (fail closed);
+      2. otherwise an explicit ad-hoc engagement is built over the requested
+         target(s) (mirrors the CLI pipeline behaviour) with the requested
+         technique allowed.
+
+    Every target is then evaluated through the full gate chain:
+    hard-guardrail -> engagement -> scope -> RoE -> capability ->
+    tool-confirmation -> confirmation -> rate limit.
+
+    Returns a mapping of ``target -> decision`` where each decision carries
+    ``allowed`` / ``state`` / ``reason``.  Never raises for operational
+    failures; a missing/broken engagement context denies.
+    """
+    from modules.engagement import ad_hoc_engagement, EngagementStore
+    from modules.operation_control import OperationGate
+    from modules.logging_config import audit_logger, audit_operation
+
+    gate = OperationGate(engagement=None, operator=operator, audit=audit_logger)
+    decisions: Dict[str, Dict[str, Any]] = {}
+    for target in targets or []:
+        eng_id = engagement_id or os.getenv("ATHENA_ENGAGEMENT_ID", "") or None
+        engagement = None
+        if eng_id:
+            engagement = EngagementStore().get(eng_id)
+            if engagement is None:
+                decisions[str(target)] = {
+                    "allowed": False,
+                    "state": "blocked_by_policy",
+                    "reason": f"engagement {eng_id} not found",
+                    "engagement_id": eng_id,
+                }
+                try:
+                    audit_operation(
+                        audit_logger, operator=operator, action="OPERATION_DENIED",
+                        target=str(target), result="DENIED", engagement_id=eng_id,
+                        module="operation_control", authorization_decision="DENIED",
+                        scope_decision="no_engagement_established",
+                        evidence_ref=f"engagement::{eng_id}",
+                        details=f"engagement {eng_id} not found",
+                    )
+                except Exception:
+                    pass  # nosec B110
+                continue
+        else:
+            engagement = ad_hoc_engagement(
+                [str(target)], technique=technique or "scanning"
+            )
+        gate.engagement = engagement
+        plan = gate.plan(
+            action="API security assessment",
+            rationale="REST API-initiated automated security assessment",
+            target=str(target),
+            technique=technique or "scanning",
+            expected_evidence=["discovered assets", "vulnerability findings"],
+        )
+        if plan.technique:
+            try:
+                plan.requires_confirmation = bool(
+                    engagement.requires_confirmation(plan.technique)
+                )
+            except Exception:
+                plan.requires_confirmation = False
+        result = gate.authorize(plan, confirmation=confirmation)
+        decisions[str(target)] = (
+            result.to_dict()
+            if hasattr(result, "to_dict")
+            else {
+                "allowed": bool(result.allowed),
+                "state": str(result.state.value),
+                "reason": str(result.reason),
+            }
+        )
+    return decisions
+
+
+# ---------------------------------------------------------------------------
+# Sprint 08: bounded agent assessment over the API
+# ---------------------------------------------------------------------------
+
+#: Whitelisted agent-progress fields exposed through jobs/SSE.  Anything
+#: else (reasoning, tool output, evidence content, targets, credentials)
+#: is dropped before it can reach the job record or a subscriber.
+_AGENT_PROGRESS_KEYS = frozenset({
+    "state", "iteration", "tool_executions", "current_action",
+    "completed_actions", "evidence_collected", "stop_reason",
+})
+_AGENT_PROGRESS_TEXT_KEYS = frozenset(
+    {"state", "current_action", "stop_reason"})
+
+
+def _sanitize_error_text(exc: BaseException, limit: int = 300) -> str:
+    """Printable-only exception text with URL ``key=`` values redacted.
+
+    Provider HTTP errors embed the request URL; Gemini authenticates via a
+    ``key=`` query parameter, so the secret must never reach a job record.
+    """
+    text = "".join(ch for ch in str(exc) if ch.isprintable() or ch in " \t")
+    text = re.sub(r"(?i)([?&]key=)[^&\s'\"]+", r"\1[REDACTED]", text)
+    return text[:limit]
+
+
+def update_agent_progress(job_id: str, payload: Any) -> None:
+    """Publish one sanitized agent progress snapshot to a job (Sprint 08).
+
+    Stores ``job['agent_progress']`` (surfaced by GET /scan/status/<id>)
+    and fans out an ``AGENT`` SSE event.  Whitelist-only: reasoning text,
+    tool output, evidence content, targets and secrets can never appear.
+    Never raises.
+    """
+    clean: Dict[str, Any] = {"event": "agent_progress"}
+    if isinstance(payload, dict):
+        for key in _AGENT_PROGRESS_KEYS:
+            if key not in payload:
+                continue
+            value = payload[key]
+            if key in _AGENT_PROGRESS_TEXT_KEYS:
+                text = "".join(ch for ch in str(value or "")
+                               if ch.isprintable() or ch in " \t")
+                clean[key] = text[:80]
+            else:
+                try:
+                    clean[key] = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue
+    try:
+        with _JOBS_LOCK:
+            if job_id not in JOBS:
+                return
+            JOBS[job_id]["agent_progress"] = clean
+        _notify_progress(job_id, "AGENT", json.dumps(clean))
+        # Sprint 10: durable history - persist the same sanitized snapshot so
+        # iteration progress survives beyond the in-memory job record.  Kept
+        # per job_id (no cross-job overwrite) and whitelist-only (no secrets,
+        # raw tool output or unredacted AI content).
+        from modules.scan_store import open_store
+        store = open_store()
+        if store is not None:
+            try:
+                store.record_progress(job_id, clean)
+            finally:
+                store.close()
+    except Exception:
+        pass
+
+
+def _build_agent_gate(targets: List[str], operator: str = "api",
+                      engagement_id: Optional[str] = None):
+    """OperationGate for an API agent run; None when engagement cannot be
+    established (caller fails closed)."""
+    from modules.engagement import ad_hoc_engagement, EngagementStore
+    from modules.operation_control import OperationGate
+    from modules.logging_config import audit_logger
+
+    eng_id = engagement_id or os.getenv("ATHENA_ENGAGEMENT_ID", "") or None
+    if eng_id:
+        engagement = EngagementStore().get(eng_id)
+    else:
+        # Explicit technique allowlist: only what the registered tools use.
+        engagement = ad_hoc_engagement(
+            [str(t) for t in targets], operator=operator,
+            techniques=["recon", "scanning"])
+    if engagement is None:
+        return None
+    return OperationGate(engagement=engagement, operator=operator,
+                         audit=audit_logger)
+
+
+async def _run_background_agent(job_id: str, objective: str,
+                                targets: List[str],
+                                engagement_id: Optional[str] = None) -> None:
+    """Execute one bounded agent assessment for POST /agent/run.
+
+    Progress flows through ``update_agent_progress``; cancellation is
+    cooperative via ``is_cancelled(job_id)``; the checkpoint lives in the
+    default checkpoint dir keyed by job id so a restart can resume only
+    after full revalidation (engagement, scope, budget, evidence).
+    """
+    _register_current_job(job_id)
+
+    def _job():
+        with _JOBS_LOCK:
+            return JOBS.get(job_id)
+
+    try:
+        job = _job()
+        if job is not None:
+            job['status'] = 'RUNNING'
+        _persist_job(job_id, "RUNNING")
+        _notify_progress(job_id, "RUNNING", "agent assessment started")
+        gate = _build_agent_gate(targets, engagement_id=engagement_id)
+        if gate is None:
+            raise RuntimeError("engagement could not be established")
+        from modules.agent_assessment import (
+            AgentAssessment, default_agent_registry)
+        from modules.ai_integration import AIIntegration
+        from modules.findings import EvidenceStore, FindingRegistry
+        from modules.checkpoint import default_base_dir
+
+        agent = AgentAssessment(
+            ai=AIIntegration(),
+            gate=gate,
+            registry=default_agent_registry(),
+            evidence_store=EvidenceStore(
+                # Sprint 16: bind the store to this job's engagement so
+                # insertion-time validation rejects foreign evidence.
+                engagement_id=str(getattr(
+                    getattr(gate, "engagement", None), "id", ""))),
+            finding_registry=FindingRegistry(),
+            progress_cb=lambda payload: update_agent_progress(job_id,
+                                                              payload),
+            cancel_check=lambda: is_cancelled(job_id),
+        )
+        checkpoint_path = os.path.join(default_base_dir(), "agent",
+                                       f"{job_id}.json")
+        report = await agent.run(objective, list(targets),
+                                 checkpoint_path=checkpoint_path)
+        job = _job()
+        if job is not None:
+            job['status'] = 'COMPLETE'
+            job['finished_at'] = datetime.now(timezone.utc).isoformat()
+            job["results"] = report
+            job["error"] = None
+        _persist_job(job_id, "COMPLETE")
+        _notify_progress(job_id, "COMPLETE",
+                         f"agent stopped: {report.get('stop_reason', '')}")
+    except ScanCancelled:
+        job = _job()
+        if job is not None:
+            job['status'] = 'CANCELLED'
+            job['finished_at'] = datetime.now(timezone.utc).isoformat()
+        _persist_job(job_id, "CANCELLED")
+        _notify_progress(job_id, "CANCELLED", "cancelled by operator")
+    except Exception as exc:
+        message = _sanitize_error_text(exc)
+        job = _job()
+        if job is not None:
+            job['status'] = 'FAILED'
+            job['finished_at'] = datetime.now(timezone.utc).isoformat()
+            job["error"] = message
+        _persist_job(job_id, "FAILED", message)
+        _notify_progress(job_id, "FAILED", "agent assessment failed")
+    finally:
+        # Job over: unbind this thread's registration and drop any cancel
+        # flag so cancellation state never leaks past the job's lifetime.
+        _register_current_job(None)
+        clear_cancelled(job_id)
+
+
+def _cli_denied_targets(
+    targets: List[str], args: argparse.Namespace
+) -> List[str]:
+    """Sprint 02: authorize a normal CLI scan through the existing OperationGate.
+
+    Mirrors the authorization performed for API-initiated scans (via
+    ``_authorize_scan_targets``) for the normal CLI scan execution path that
+    reaches ``run_scan_session``. Uses the CLI engagement context (``--engagement-id``
+    or ``ATHENA_ENGAGEMENT_ID``) and derives the assessment technique from the
+    requested mode. Fail-closed; returns the list of denied targets.
+    """
+    technique = (
+        'recon'
+        if str(getattr(args, 'mode', 'full') or 'full') in ('2', 'discovery', 'recon')
+        else 'scanning'
+    )
+    decisions = _authorize_scan_targets(
+        targets, operator='cli', technique=technique,
+        engagement_id=str(getattr(args, 'engagement_id', None) or os.getenv('ATHENA_ENGAGEMENT_ID') or '') or None,
+    )
+    return [t for t, d in (decisions or {}).items() if not d.get('allowed')]
+
+
+def _post_exploit_denied(targets: List[str], args: argparse.Namespace) -> List[str]:
+    """Sprint 02.1: fail-closed authorization gate for post-exploitation.
+
+    Post-exploitation authorization is deliberately kept separate from ordinary
+    scanning authorization (distinct technique: post_exploitation /
+    exploitation). Requires an active engagement, an in-scope target and an
+    explicitly permitted technique; denies otherwise.
+    """
+    from modules.engagement import AD_HOC_TECHNIQUES, Technique
+    techniques = list(dict.fromkeys(
+        [*AD_HOC_TECHNIQUES, Technique.EXPLOITATION.value]))
+    engagement = _resolve_engagement(
+        list(targets or []), args, techniques=techniques)
+    denied: List[str] = []
+    for target in targets or []:
+        t = str(target)
+        if engagement is None:
+            denied.append(t)
+            continue
+        if not engagement.active or engagement.is_expired:
+            denied.append(t)
+            continue
+        if not engagement.check_target(t).allowed:
+            denied.append(t)
+            continue
+        if not engagement.can_use(Technique.POST_EXPLOITATION.value, t).allowed:
+            denied.append(t)
+    return denied
+
+
+def _post_confirmation_required(args: argparse.Namespace) -> bool:
+    """Sprint 02.1: post-exploitation execution requires explicit operator
+    confirmation (the operator-controlled ``--post-manual`` mode) before any
+    intrusive / high-impact operation may run."""
+    return bool(getattr(args, 'post_manual', False))
+
+
 async def _scan_single_url(url: str) -> list:
     scanner = VulnerabilityScanner(stealth_mode=True)
     try:
@@ -4196,18 +4712,80 @@ async def _scan_single_url(url: str) -> list:
 
 async def _run_background_scan(job_id: str, targets: List[str], mode: str) -> None:
     """Execute a queued scan job in the background and record its outcome."""
-    job = JOBS.get(job_id)
-    if job:
-        job['status'] = 'RUNNING'
-    _persist_job(job_id, 'RUNNING')
+    _register_current_job(job_id)
     try:
+        job = JOBS.get(job_id)
+        # Sprint 01: final authorization re-validation immediately before the
+        # sensitive scan execution (the /scan route pre-validates; this is the
+        # authoritative pre-execution check inside the background lifecycle).
+        # The operator's confirmation decision is carried over so background
+        # revalidation cannot silently drop it or re-ask independently.
+        _confirmation = bool((job or {}).get('confirmation_granted', False))
+        _decisions = _authorize_scan_targets(
+            targets, operator='api',
+            technique='recon' if str(mode) in ('2', 'discovery') else 'scanning',
+            engagement_id=str((job or {}).get('engagement_id') or os.getenv('ATHENA_ENGAGEMENT_ID') or '') or None,
+            confirmation=_confirmation,
+        )
+        _denied = [
+            t for t, d in (_decisions or {}).items() if not d.get('allowed')
+        ]
+        if _denied:
+            _reason = '; '.join(
+                f"{t}: {_decisions[t].get('reason', 'denied')}" for t in _denied)
+            if job:
+                job['status'] = 'FAILED'
+                job['finished_at'] = datetime.now(timezone.utc).isoformat()
+                job['error'] = f'authorization denied: {_reason}'
+            _persist_job(job_id, 'FAILED', f'authorization denied: {_reason}')
+            _notify_progress(job_id, 'FAILED', f'authorization denied: {_reason}')
+            return
+        _notify_progress(job_id, 'RUNNING', 'scan started')
+        if job:
+            job['status'] = 'RUNNING'
+        _persist_job(job_id, 'RUNNING')
         mode_text = {'1': 'full', '2': 'discovery', '3': 'vuln'}.get(mode, mode)
         args = argparse.Namespace(
             mode=mode_text, output='json', profile=None,
             scan='tcp_connect', ports=None, concurrent=200, rate=1000,
             jitter=0, pause=False, export=None, verbose=False,
+            no_auto_exploit=False,
         )
+        # Sprint 02.2: API-initiated automated exploitation (reached from the
+        # scan session's exploitation stage) requires its own authorization
+        # (POST_EXPLOITATION technique) and explicit operator confirmation
+        # before the session may proceed to exploitation.
+        _auto_exploit = not args.no_auto_exploit
+        if _auto_exploit:
+            _post_decisions = _authorize_scan_targets(
+                targets, operator='api', technique='exploitation',
+                engagement_id=str((job or {}).get('engagement_id') or os.getenv('ATHENA_ENGAGEMENT_ID') or '') or None,
+            )
+            _post_denied = [
+                t for t, d in (_post_decisions or {}).items() if not d.get('allowed')
+            ]
+            _post_confirmed = bool((job or {}).get('post_exploit_confirmed', False))
+            if _post_denied or not _post_confirmed:
+                # Sprint 02.3: post-exploitation is not authorized / not
+                # confirmed - deny the exploitation stage itself (the session
+                # gate inside run_auto_exploitation fails closed) without
+                # cancelling the ordinary scan.
+                if job:
+                    job['post_exploit'] = {
+                        'allowed': False,
+                        'reason': (
+                            '; '.join(
+                                f"{t}: {_post_decisions[t].get('reason', 'denied')}"
+                                for t in _post_denied)
+                            if _post_denied else
+                            'automated exploitation requires explicit operator confirmation'
+                        ),
+                    }
         await run_scan_session(targets, args)
+        # Cooperative cancellation: abort before marking complete if cancelled.
+        if is_cancelled(job_id):
+            _notify_progress(job_id, 'CANCELLED', 'cancelled by operator')
+            return
         if job:
             job['status'] = 'COMPLETE'
             job['finished_at'] = datetime.now(timezone.utc).isoformat()
@@ -4216,12 +4794,25 @@ async def _run_background_scan(job_id: str, targets: List[str], mode: str) -> No
                 for t in targets
             ]
         _persist_job(job_id, 'COMPLETE')
+        _notify_progress(job_id, 'COMPLETE', 'scan finished')
+    except ScanCancelled:
+        if job:
+            job['status'] = 'CANCELLED'
+            job['finished_at'] = datetime.now(timezone.utc).isoformat()
+        _persist_job(job_id, 'CANCELLED')
+        _notify_progress(job_id, 'CANCELLED', 'cancelled by operator')
     except Exception as exc:
         if job:
             job['status'] = 'FAILED'
             job['finished_at'] = datetime.now(timezone.utc).isoformat()
             job['error'] = str(exc)
         _persist_job(job_id, 'FAILED', str(exc))
+        _notify_progress(job_id, 'FAILED', str(exc))
+    finally:
+        # Job over: unbind this thread's registration and drop any cancel
+        # flag so cancellation state never leaks past the job's lifetime.
+        _register_current_job(None)
+        clear_cancelled(job_id)
 
 
 def _persist_job(job_id: str, status: str, error: str = "") -> None:
@@ -4323,6 +4914,31 @@ def create_app(safe_mode: bool = True) -> Flask:
         if mode not in API_VALID_MODES:
             return jsonify({'error': 'Bad request',
                             'detail': f"Invalid mode '{mode}'. Valid: 1 (full), 2 (discovery), 3 (scan)"}), 400
+        # Sprint 01: authorize API-initiated assessments through the existing
+        # OperationGate before anything is queued or executed. Fail-closed:
+        # unauthorized, out-of-scope, expired or unconfirmed operations are
+        # rejected here; the background execution path re-validates immediately
+        # before the sensitive execution itself.
+        scan_technique = 'recon' if str(mode) in ('2', 'discovery') else 'scanning'
+        scan_engagement_id = str(data.get('engagement_id') or os.getenv('ATHENA_ENGAGEMENT_ID') or '') or None
+        decisions = _authorize_scan_targets(
+            targets, operator='api', technique=scan_technique,
+            engagement_id=scan_engagement_id)
+        denied_targets = [
+            t for t, d in (decisions or {}).items() if not d.get('allowed')
+        ]
+        if denied_targets:
+            return jsonify({
+                'error': 'Operation denied',
+                'detail': f'Scan not authorized for: {", ".join(denied_targets)}',
+                'targets': denied_targets,
+                'authorization': decisions,
+            }), 403
+        confirmation_granted = True
+        for d in (decisions or {}).values():
+            if not d.get('allowed') or (d.get('plan') or {}).get('requires_confirmation'):
+                confirmation_granted = False
+                break
         job_id = str(uuid4())
         now_iso = datetime.now(timezone.utc).isoformat()
         with _JOBS_LOCK:
@@ -4330,6 +4946,8 @@ def create_app(safe_mode: bool = True) -> Flask:
                 'id': job_id, 'status': 'QUEUED', 'targets': targets,
                 'mode': mode, 'started_at': now_iso, 'finished_at': None,
                 'error': None, 'results': None,
+                'engagement_id': scan_engagement_id,
+                'confirmation_granted': confirmation_granted,
             }
         # Durable queue mirror: a server restart loses JOBS but never the
         # queued job itself (startup requeues stale RUNNING rows).
@@ -4385,6 +5003,86 @@ def create_app(safe_mode: bool = True) -> Flask:
             return jsonify({'error': 'Not found', 'detail': f'No job with id {job_id}'}), 404
         return jsonify(job)
 
+    @app.route('/agent/run', methods=['POST'])
+    def agent_run():
+        """Queue a bounded autonomous agent assessment (Sprint 08).
+
+        Authorizes targets through the existing OperationGate helper before
+        queueing; every individual tool action inside the loop is gated
+        again.  Progress is exposed on the job record and SSE channel.
+        """
+        auth_err = _require_api_key()
+        if auth_err:
+            return auth_err
+        if not _limiter.allow('agent|' + _client_key(),
+                              os.getenv('RATE_LIMIT_AGENT', '5 per minute')):
+            return jsonify({'error': 'Rate limit exceeded',
+                            'detail': 'Rate limit exceeded'}), 429
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Bad request',
+                            'detail': 'Request body must be JSON'}), 400
+        objective = str(data.get('objective') or '').strip()
+        if not objective or len(objective) > 1000:
+            return jsonify({'error': 'Bad request',
+                            'detail': 'objective must be a non-empty string '
+                                      '(max 1000 chars)'}), 400
+        targets = _parse_targets(data)
+        if not targets:
+            return jsonify({'error': 'Bad request',
+                            'detail': 'target must be a non-empty domain/IP '
+                                      'or list of them'}), 400
+        max_targets = _env_int('MAX_TARGETS_PER_REQUEST', 10)
+        if len(targets) > max_targets:
+            return jsonify({'error': 'Bad request',
+                            'detail': f'Too many targets. Max {max_targets} '
+                                      f'per request'}), 400
+        engagement_id = str(
+            data.get('engagement_id')
+            or os.getenv('ATHENA_ENGAGEMENT_ID') or '') or None
+        # Fail-closed authorization before anything is queued (Sprint 01
+        # helper); the background run re-gates every action regardless.
+        decisions = _authorize_scan_targets(
+            targets, operator='api', technique='recon',
+            engagement_id=engagement_id)
+        denied_targets = [
+            t for t, d in (decisions or {}).items() if not d.get('allowed')
+        ]
+        if denied_targets:
+            return jsonify({
+                'error': 'Operation denied',
+                'detail': 'Agent assessment not authorized for: '
+                          + ', '.join(denied_targets),
+                'targets': denied_targets,
+                'authorization': decisions,
+            }), 403
+        job_id = str(uuid4())
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with _JOBS_LOCK:
+            JOBS[job_id] = {
+                'id': job_id, 'status': 'QUEUED', 'kind': 'agent',
+                'targets': targets, 'mode': 'agent',
+                'objective': objective[:500],
+                'started_at': now_iso, 'finished_at': None,
+                'error': None, 'results': None,
+                'engagement_id': engagement_id,
+            }
+        threading.Thread(
+            target=lambda: asyncio.run(_run_background_agent(
+                job_id, objective, targets, engagement_id)),
+            daemon=True,
+        ).start()
+        return jsonify({
+            'status': 'accepted',
+            'job_id': job_id,
+            'kind': 'agent',
+            'targets_count': len(targets),
+            'poll_url': f'/scan/status/{job_id}',
+            'progress_url': f'/scan/progress/{job_id}',
+            'message': f'Agent assessment queued for {len(targets)} '
+                       f'target(s)',
+        }), 202
+
     @app.route('/scan/url', methods=['POST'])
     def scan_url_endpoint():
         auth_err = _require_api_key()
@@ -4405,11 +5103,45 @@ def create_app(safe_mode: bool = True) -> Flask:
         if parsed.scheme not in ('http', 'https') or not parsed.netloc:
             return jsonify({'error': 'Bad request',
                             'detail': 'url must include http:// or https:// and a valid hostname'}), 400
+        # Sprint 01.1: authorize API-initiated single-URL assessments through
+        # the existing OperationGate before execution. Fail-closed.
+        scan_engagement_id_url = str(data.get('engagement_id') or os.getenv('ATHENA_ENGAGEMENT_ID') or '') or None
+        decisions_url = _authorize_scan_targets(
+            [url], operator='api', technique='scanning',
+            engagement_id=scan_engagement_id_url)
+        denied_url = [
+            u for u, d in (decisions_url or {}).items() if not d.get('allowed')
+        ]
+        if denied_url:
+            return jsonify({
+                'error': 'Operation denied',
+                'detail': f'Scan not authorized for: {", ".join(denied_url)}',
+                'url': url,
+                'authorization': decisions_url,
+            }), 403
         try:
             findings = asyncio.run(_scan_single_url(url))
         except Exception as exc:
             app.logger.exception('scan_url failed for %s', url)
             return jsonify({'error': 'Internal scan error', 'detail': str(exc)}), 500
+        # Optional per-URL SARIF push: ?sarif=1 returns a SARIF 2.1.0 log
+        # for just this URL's findings so the VS Code agent can surface it
+        # directly in the Problems panel.
+        want_sarif = str(data.get('sarif', '')).lower() in ('1', 'true', 'yes')
+        if want_sarif:
+            try:
+                from modules.reporting import build_sarif as _bs
+                sarif_log = _bs(url, findings)
+                return app.response_class(
+                    json.dumps(sarif_log),
+                    mimetype='application/sarif+json',
+                    headers={'Content-Disposition':
+                             f'attachment; filename="athena_url_{_safe_report_name(url)}.sarif"'},
+                )
+            except Exception as exc:
+                app.logger.exception('sarif build failed for %s', url)
+                return jsonify({'error': 'Internal scan error',
+                                'detail': str(exc)}), 500
         return jsonify({'url': url, 'findings': findings, 'count': len(findings)})
 
     @app.route('/jobs', methods=['GET'])
@@ -4523,6 +5255,58 @@ def create_app(safe_mode: bool = True) -> Flask:
                 f'attachment; filename="athena_scan_{scan_id}.sarif"')
             return resp
         return app.response_class(content, mimetype='application/json')
+
+    # ------------------------------------------------------------------
+    # Scan cancel + SSE progress (for the VS Code / agent clients)
+    # ------------------------------------------------------------------
+
+    @app.route('/scan/cancel/<job_id>', methods=['POST'])
+    def scan_cancel(job_id):
+        auth_err = _require_api_key()
+        if auth_err:
+            return auth_err
+        ok = cancel_job(job_id)
+        if not ok:
+            return jsonify({'error': 'Not found',
+                            'detail': f'No job with id {job_id}'}), 404
+        return jsonify({'status': 'cancelling', 'job_id': job_id,
+                        'message': 'cancel requested; scan will stop at the next checkpoint'})
+
+    @app.route('/scan/progress/<job_id>', methods=['GET'])
+    def scan_progress(job_id):
+        auth_err = _require_api_key()
+        if auth_err:
+            return auth_err
+        q = _subscribe_progress(job_id)
+
+        def event_stream():
+            try:
+                # Send current status immediately.
+                job = JOBS.get(job_id)
+                if job:
+                    yield f"data: {json.dumps({'job_id': job_id, 'status': job.get('status'), 'detail': ''})}\n\n"
+                while True:
+                    try:
+                        msg = q.get(timeout=25)
+                    except queue.Empty:
+                        # heartbeat so the client knows the connection is alive
+                        yield ": heartbeat\n\n"
+                        continue
+                    yield f"data: {msg}\n\n"
+                    try:
+                        data = json.loads(msg)
+                        if data.get('status') in ('COMPLETE', 'FAILED', 'CANCELLED'):
+                            break
+                    except Exception:
+                        pass
+            finally:
+                _unsubscribe_progress(job_id, q)
+
+        return app.response_class(event_stream(),
+                                  mimetype='text/event-stream',
+                                  headers={'Cache-Control': 'no-cache',
+                                           'X-Accel-Buffering': 'no',
+                                           'Connection': 'keep-alive'})
 
     # ------------------------------------------------------------------
     # Assessment API – engagements / sessions / findings / attack paths
@@ -4732,7 +5516,10 @@ def run_web_server(safe_mode: bool = True, host: str = None, port: int = None,
         sys.exit(1)
     app = create_app(safe_mode=safe_mode)
     if host is None:
-        host = os.getenv('SERVER_HOST', '0.0.0.0')
+        # Sprint 16: loopback by default - a beta deployment must not be
+        # accidentally exposed to the LAN.  Set SERVER_HOST (or --api-host)
+        # explicitly to bind elsewhere.
+        host = os.getenv('SERVER_HOST', '127.0.0.1')
     if port is None:
         try:
             port = int(os.getenv('SERVER_PORT', '5000'))
@@ -4898,7 +5685,12 @@ async def main():
 
     if args.api or args.mode == 'api':
         run_web_server(safe_mode=FrameworkConfig.SAFE_MODE,
-                       host=args.api_host, port=args.api_port, debug=args.verbose)
+                       host=args.api_host, port=args.api_port,
+                       # Sprint 16: --verbose is log verbosity, NOT Flask
+                       # debug mode.  The interactive Werkzeug debugger must
+                       # never enable by accident; opt in via
+                       # ATHENA_API_DEBUG=true for local development only.
+                       debug=_env_bool('ATHENA_API_DEBUG', False))
         return
 
     if args.guide is not None:
@@ -4953,6 +5745,18 @@ async def main():
 
     if args.post or args.post_shell or args.post_list_sessions or args.post_interactive:
         targets = resolve_targets(args) if args.target or args.target_file else []
+        # Sprint 02.1: post-exploitation requires explicit authorization
+        # (separate from ordinary scan authorization) and explicit operator
+        # confirmation before any intrusive operation may run.
+        if args.post_shell or args.post or args.post_payload or args.post_interactive:
+            _post_denied = _post_exploit_denied(targets, args)
+            if _post_denied:
+                cprint(f"\n[!] Post-exploitation denied by authorization gate for: {', '.join(_post_denied)}")
+                sys.exit(2)
+            if not _post_confirmation_required(args):
+                cprint("\n[!] Post-exploitation requires explicit operator confirmation "
+                      "(pass --post-manual) before intrusive operations may run; aborting.")
+                sys.exit(2)
         await run_post_exploitation(targets, args)
         return
 
@@ -4966,6 +5770,19 @@ async def main():
         args.proxy = 'socks5://127.0.0.1:9050'
 
     targets = resolve_targets(args)
+
+    if getattr(args, 'validate_auth', False):
+        rc = await validate_auth_only(targets[0] if targets else "", args)
+        sys.exit(rc)
+
+    # Sprint 02: authorize the normal CLI scan execution path through the
+    # existing OperationGate before scanning begins. The stage pipeline
+    # (`--stage` / `--preflight`) is already gated; this closes the gap for the
+    # normal scan-session path so denied operations cannot proceed.
+    _cli_denied = _cli_denied_targets(targets, args)
+    if _cli_denied:
+        cprint(f"\n[!] CLI scan denied by authorization gate for: {', '.join(_cli_denied)}")
+        sys.exit(2)
 
     try:
         await run_scan_session(targets, args)
